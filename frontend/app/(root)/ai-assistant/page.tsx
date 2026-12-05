@@ -72,9 +72,11 @@ const Chatbot = () => {
   };
 
   const loadConversation = async (conversationId: string) => {
-    if (!USER_ID) return;
+    if (!ACCESS_TOKEN) return;
     try {
-      const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}?userId=${USER_ID}`);
+      const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}`, {
+        headers: { Authorization: `Bearer ${ACCESS_TOKEN}` }
+      });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
 
       const conversation: ConversationDetail = await response.json();
@@ -215,7 +217,7 @@ const Chatbot = () => {
       window.removeEventListener('ai-chat:select-conversation', handleSelectConversation as EventListener);
       window.removeEventListener('ai-chat:new-conversation', handleNewConversation);
     };
-  }, [USER_ID, stopAudio]);
+  }, [ACCESS_TOKEN, stopAudio]);
 
   const handleSendMessage = (content: string, language?: string) => {
     const newMessage: Message = {

@@ -14,6 +14,9 @@ dotenv.config();
 connectDB();
 
 const app = express();
+// Trust X-Forwarded-For only from these proxies (the NextAuth server forwards the
+// browser's IP on sign-in). Default: loopback, for both apps on one machine.
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
 app.use(cors());
 app.use(express.json());
 

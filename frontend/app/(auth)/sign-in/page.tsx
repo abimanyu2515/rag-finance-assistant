@@ -17,7 +17,9 @@ const SignIn = () => {
     })
 
     if (res?.error) {
-      toast.error("Invalid email or password")
+      // "CredentialsSignin" = wrong email/password; anything else is a message
+      // thrown by authorize(), e.g. the backend's rate-limit notice.
+      toast.error(res.error === "CredentialsSignin" ? "Invalid email or password" : res.error)
     } else {
       router.push("/dashboard");
     }

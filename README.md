@@ -484,12 +484,12 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 | `POST` | `/api/auth/signup` | none | Register a new user |
 | `POST` | `/api/auth/signin` | none | Sign in, returns a JWT |
 | `POST` | `/api/chat` | JWT | Chat turn, SSE stream: `{conversationId}` → `{status}`* → `{token}`* → `{done}` → `{saved}` (`{error}` on failure). Body: `{ message, conversationId?, language? }` |
-| `GET` | `/api/conversations?userId=` | ⚠️ none | List a user's conversations |
-| `GET` | `/api/conversations/:id?userId=` | ⚠️ none | One conversation with its messages |
-| `POST` | `/api/conversations` | ⚠️ none | Create a conversation |
-| `POST` | `/api/conversations/:id/messages` | ⚠️ none | Append a message |
-| `PATCH` | `/api/conversations/:id/title` | ⚠️ none | Rename a conversation |
-| `DELETE` | `/api/conversations/:id` | ⚠️ none | Delete a conversation (messages cascade) |
+| `GET` | `/api/conversations` | JWT | List a user's conversations |
+| `GET` | `/api/conversations/:id` | JWT | One conversation with its messages |
+| `POST` | `/api/conversations` | JWT | Create a conversation |
+| `POST` | `/api/conversations/:id/messages` | JWT | Append a message |
+| `PATCH` | `/api/conversations/:id/title` | JWT | Rename a conversation |
+| `DELETE` | `/api/conversations/:id` | JWT | Delete a conversation (messages cascade) |
 | `GET` | `/api/transactions` | JWT | Latest 100 transactions, newest first |
 | `POST` | `/api/transactions/demo` | JWT | Generate and import demo data `{ persona, months }` |
 | `DELETE` | `/api/transactions?source=demo\|plaid` | JWT | Remove one source's data (`plaid` also unlinks banks) |
@@ -506,15 +506,15 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 ## 🔒 Security and Limitations
 
 ### Security
-- **JWT auth:** chat, transactions, Plaid and voice routes require `Authorization: Bearer <token>`. The chat tools read the user id from the verified token, never from the request body or the model.
+- **JWT auth:** chat, conversations, transactions, Plaid and voice routes require `Authorization: Bearer <token>`. The chat tools read the user id from the verified token, never from the request body or the model.
 - **Passwords** are hashed with bcrypt.
+- **Rate limiting** on auth: 5 failed sign-ins per email and 20 per IP every 15 minutes, 5 sign-ups per IP per hour. Limits are kept in memory, so they reset when the server restarts and aren't shared across instances.
 - **Service role key (backend only):** it bypasses RLS, so every query filters by `user_id` explicitly. Never expose this key to the frontend.
 - **RLS policies** exist in the schema for a possible future move to Supabase Auth, but the service role key bypasses them today.
 - **Plaid access tokens** are stored encrypted with AES-256-GCM (`PLAID_TOKEN_KEY`).
 - **Secrets** live in `.env` files, which must never be committed.
 
 ### Known limitations
-- **`/api/conversations/*` is not protected.** It trusts a `userId` from the query or body. Putting it behind `protect` is the main open security fix.
 - **CORS is open.** `cors()` runs with defaults and accepts any origin. Restrict it before deploying.
 - **Plaid sync** only applies `added` transactions. `modified` and `removed` are still a TODO.
 - **The Transactions page and dashboard** load the latest 100 transactions. The assistant's tools see the full history.
