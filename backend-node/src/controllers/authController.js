@@ -2,6 +2,10 @@ import { supabase } from "../config/supabase.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
+// Compared against when the email doesn't exist, so that path costs the same
+// bcrypt work as a wrong password. Same cost factor (10) as real hashes.
+const DUMMY_HASH = bcrypt.hashSync("dummy-password-for-timing", 10);
+
 export const register = async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -54,11 +58,14 @@ export const login = async (req, res) => {
       .eq('email', email)
       .maybeSingle();
 
-    if (!user) return res.status(400).json({ message: "User not found" });
+    if (error) throw error;
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    // Same message, status and timing whether the email exists or not, so the
+    // response can't be used to find out which emails have accounts. For an
+    // unknown email we still run bcrypt against a dummy hash.
+    const isMatch = await bcrypt.compare(String(password ?? ""), user?.password ?? DUMMY_HASH);
 
-    if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
+    if (!user || !isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
     const token = jwt.sign(
       { id: user.id },

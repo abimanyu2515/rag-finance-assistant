@@ -9,7 +9,7 @@ import {
 
 export const getConversations = async (req, res) => {
   try {
-    const userId = req.user?.id || req.query.userId || req.body.userId;
+    const userId = req.user.id;
 
     const conversations = await listConversationsForUser(userId, 15);
     res.json(conversations);
@@ -22,7 +22,7 @@ export const getConversations = async (req, res) => {
 export const getConversationById = async (req, res) => {
   try {
     const { conversationId } = req.params;
-    const userId = req.user?.id || req.query.userId || req.body.userId;
+    const userId = req.user.id;
 
     const conversation = await findConversationById(conversationId, userId);
 
@@ -39,7 +39,7 @@ export const getConversationById = async (req, res) => {
 
 export const createConversation = async (req, res) => {
   try {
-    const userId = req.user?.id || req.query.userId || req.body.userId;
+    const userId = req.user.id;
     const { title } = req.body;
 
     const conversation = await createConversationInDB(userId, title || "New Chat");
@@ -53,7 +53,7 @@ export const createConversation = async (req, res) => {
 
 export const addConversation = async (req, res) => {
   try {
-    const userId = req.user?.id || req.body.userId;
+    const userId = req.user.id;
     const { conversationId } = req.params;
     const { role, content } = req.body;
 
@@ -87,7 +87,7 @@ export const addConversation = async (req, res) => {
 export const deleteConversation = async (req, res) => {
   try {
     const { conversationId } = req.params;
-    const userId = req.user?.id || req.body.userId;
+    const userId = req.user.id;
 
     const deleted = await deleteConversationInDB(conversationId, userId);
 
@@ -105,7 +105,7 @@ export const deleteConversation = async (req, res) => {
 export const updateConversationTitle = async (req, res) => {
   try {
     const { conversationId } = req.params;
-    const userId = req.user?.id || req.body.userId;
+    const userId = req.user.id;
     const { title } = req.body;
 
     const conversation = await updateConversationTitleInDB(conversationId, userId, title);

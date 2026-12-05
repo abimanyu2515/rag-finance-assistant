@@ -9,17 +9,35 @@ const authOptions = {
         email: { label: "Email", type: "text" },
         password: { label: "Password", type: "password" }
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
+        // Forward the browser's IP so the backend rate-limits per client,
+        // not per Next.js server.
+        const forwardedFor = req?.headers?.['x-forwarded-for']
+        let res: Response
         try {
-          const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/auth/signin`, {
+          res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/auth/signin`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(forwardedFor ? { 'X-Forwarded-For': String(forwardedFor) } : {}),
+            },
             body: JSON.stringify({
               email: credentials?.email,
               password: credentials?.password
             })
           })
-          
+        } catch (error) {
+          console.error('Auth error:', error)
+          return null
+        }
+
+        // Thrown errors reach the client as signIn()'s `error` string.
+        if (res.status === 429) {
+          const data = await res.json().catch(() => ({}))
+          throw new Error(data.message || 'Too many sign-in attempts. Try again later.')
+        }
+
+        try {
           if (!res.ok) {
             return null
           }

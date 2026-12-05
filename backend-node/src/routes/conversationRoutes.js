@@ -1,4 +1,5 @@
 import express from 'express'
+import { protect } from '../middleware/authMiddleware.js'
 
 import {
     getConversations,
@@ -10,6 +11,8 @@ import {
 } from '../controllers/conversationController.js'
 
 const router = express.Router();
+
+router.use(protect);
 
 router.get('/', getConversations);
 router.get('/:conversationId', getConversationById);

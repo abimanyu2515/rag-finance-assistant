@@ -19,8 +19,7 @@ const API_BASE_URL = `${process.env.NEXT_PUBLIC_BACKEND_URL}/api`;
 
 const Sidebar = () => {
   const {data: session} = useSession();
-  const USER_ID = (session?.user as { _id?: string; id?: string } | undefined)?._id
-    ?? (session?.user as { _id?: string; id?: string } | undefined)?.id;
+  const ACCESS_TOKEN = (session as { accessToken?: string } | undefined)?.accessToken;
 
   const { isCollapsed, setIsCollapsed, isDrawerOpen, setIsDrawerOpen } = useSidebar();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -36,11 +35,13 @@ const Sidebar = () => {
   ];
 
   const loadConversations = async () => {
-    if (!USER_ID) return;
+    if (!ACCESS_TOKEN) return;
 
     setLoadingConversations(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/conversations?userId=${USER_ID}`);
+      const response = await fetch(`${API_BASE_URL}/conversations`, {
+        headers: { Authorization: `Bearer ${ACCESS_TOKEN}` }
+      });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       const data = await response.json();
       setConversations(data);
@@ -53,12 +54,11 @@ const Sidebar = () => {
   };
 
   const deleteConversation = async (conversationId: string) => {
-    if (!USER_ID) return;
+    if (!ACCESS_TOKEN) return;
     try {
-      const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}?userId=${USER_ID}`, {
+      const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: USER_ID })
+        headers: { Authorization: `Bearer ${ACCESS_TOKEN}` }
       });
 
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
@@ -79,7 +79,7 @@ const Sidebar = () => {
     if (pathname === '/ai-assistant') {
       loadConversations();
     }
-  }, [pathname, USER_ID]);
+  }, [pathname, ACCESS_TOKEN]);
 
   useEffect(() => {
     const handleRefresh = () => {
@@ -89,7 +89,7 @@ const Sidebar = () => {
     };
     window.addEventListener('ai-chat:refresh-conversations', handleRefresh);
     return () => window.removeEventListener('ai-chat:refresh-conversations', handleRefresh);
-  }, [pathname, USER_ID]);
+  }, [pathname, ACCESS_TOKEN]);
 
   // Visibility helpers (literal class strings so Tailwind can see them).
   // Labels show below lg only while the drawer is open; at lg they follow isCollapsed.
