@@ -20,9 +20,11 @@ type Props = MessageListProps & {
   /** Read-aloud; omitted when voice is disabled */
   onSpeak?: (message: Message) => void
   speaking?: { id: string; state: SpeakState } | null
+  /** For loading the transactions in "Show your work" */
+  accessToken?: string
 }
 
-const MessageList = ({ messages, isLoading = false, initial, status, onSuggestion, onSpeak, speaking }: Props) => {
+const MessageList = ({ messages, isLoading = false, initial, status, onSuggestion, onSpeak, speaking, accessToken }: Props) => {
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () => {
@@ -67,7 +69,7 @@ const MessageList = ({ messages, isLoading = false, initial, status, onSuggestio
         ) : (
           <>
             {visibleMessages.map((message, i) => {
-              // No read-aloud on the reply that is still streaming
+              // No read-aloud or "Show your work" on the reply that is still streaming
               const streaming = isLoading && i === visibleMessages.length - 1 && message.role === 'assistant'
               return (
                 <MessageBubble
@@ -76,6 +78,7 @@ const MessageList = ({ messages, isLoading = false, initial, status, onSuggestio
                   initial={initial}
                   onSpeak={streaming ? undefined : onSpeak}
                   speakState={speaking && speaking.id === message.id ? speaking.state : undefined}
+                  accessToken={streaming ? undefined : accessToken}
                 />
               )
             })}

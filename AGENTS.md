@@ -26,6 +26,8 @@ Frontend (`cd frontend`):
 
 There is no test suite in either project. The closest thing is the chat eval: `node src/scripts/evalChat.js --email <user> [--modes rag,tools] [--only 1,4]` (in `backend-node`) runs `eval/questions.json` through both chat modes against a user with `young_professional` demo data and writes `eval/results.md` (questions with a `language` field are passed as voice-language turns) (ground truth comes from calling the tools directly).
 
+`node src/scripts/checkEvidence.js --email <user>` (no LLM, read-only) checks that the transactions behind every "Show your work" figure add up to what the tools reported. Run it after changing a tool, `transaction_stats` or `findTransactionsByFilters`.
+
 Ollama must be running with `nomic-embed-text` pulled (`ollama pull nomic-embed-text`). The README still lists `qwen2.5:7b`, but the chat LLM has moved to Groq and that model is no longer used.
 
 ## Environment
@@ -43,6 +45,7 @@ Schema lives in `backend-node/src/supabase/schema.sql` (README says `supabase/sc
 - `transaction_stats(p_user_id, p_from, p_to, p_group_by, p_type, p_category, p_merchant)` RPC — sums/counts grouped by `none|category|merchant|month` (IST months), used by the chat tools. Without it, tools-mode chat fails.
 - `transactions.source` (`manual` | `demo` | `plaid`) + `external_id`, unique per `(user_id, source, external_id)` — this is what makes re-imports idempotent. The migration for existing DBs is commented at the bottom of `schema.sql`.
 - `plaid_items` holds one row per linked bank: encrypted access token + `/transactions/sync` cursor.
+- `messages.evidence` (jsonb, nullable) holds the "Show your work" data of assistant replies. The migration is commented at the bottom of `schema.sql`; until it is applied, replies are saved without it and the backend logs a warning.
 - `messages` is a separate table; a trigger bumps `conversations.updated_at` on insert. Delete cascades from conversations to messages.
 
 `src/models/*.js` map snake_case rows to a camelCase shape with `_id` (a holdover from the earlier MongoDB version). The frontend and the prompt builder depend on that shape (`_id`, `userId`, `isSuspicious`), so keep the mapping when adding queries. Note `retrieveContext.js` does its own mapping of RPC rows.
@@ -57,9 +60,11 @@ Schema lives in `backend-node/src/supabase/schema.sql` (README says `supabase/sc
 3. `utils/aiService.js` holds the Groq client, both prompts and `streamCompletion` (accumulates streamed tool-call deltas). Model: `GROQ_MODEL`, default `qwen/qwen3.8-27b`.
 4. The assistant reply is saved as a new message row.
 
-SSE event order the frontend (`app/(root)/ai-assistant/page.tsx`) relies on: `{conversationId}` → `{status}`* (tool progress label) → many `{token}` → `{done}` → `{saved}`; `{error}` on failure. Change both sides together.
+SSE event order the frontend (`app/(root)/ai-assistant/page.tsx`) relies on: `{conversationId}` → `{status}`* (tool progress label) → many `{token}` → `{evidence}` (tools mode only) → `{done}` → `{saved}`; `{error}` on failure. Change both sides together.
 
-Adding a tool: handler + schema + `TOOL_STATUS` label in `financeTools.js`; keep it read-only and filtered by `user_id`.
+Adding a tool: handler (returning `{ result, evidence }`) + schema + `TOOL_STATUS` and `TOOL_TITLE` labels in `financeTools.js`; keep it read-only and filtered by `user_id`, and add a call to `EXTRA` in `checkEvidence.js`.
+
+"Show your work": each tool returns `evidence` next to its `result` (shape documented in `financeTools.js`, types in `frontend/types/chat.ts`). It holds the date range, filters, totals and, per figure, a `query` for `GET /api/transactions/evidence` (`services/evidence.js`), which loads the transactions behind that figure when the user opens it. Evidence is never sent to the model. It is saved with the message, so old shapes must stay readable. An empty `steps` array means the model answered without a lookup; `null` means nothing was recorded.
 
 Voice (English, Hindi, Tamil, Telugu, Kannada, Malayalam): `services/sarvam.js` + `routes/voiceRoutes.js` (all `protect`). `POST /api/voice/transcribe?language=<code|auto>` takes the raw recorded audio (browser webm/opus, max 5 MB, about 30 s) and returns `{transcript, languageCode}`. The frontend puts the transcript in the input box so the user can edit it, and it doesn't auto-send. `/api/chat` accepts an optional `language` (only codes in `LANGUAGES` from `sarvam.js` are honored), and `aiService.js` adds a LANGUAGE block telling the model to reply in that language with ₹ digits while keeping tool arguments in English. `POST /api/voice/speak {text, language}` strips markdown and returns mp3. `LANGUAGES` in `sarvam.js` and `VOICE_LANGUAGES` in `frontend/lib/voice.ts` must stay in sync.
 

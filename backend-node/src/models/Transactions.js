@@ -37,6 +37,61 @@ export const findTransactionsByUser = async (
   return data.map(fromRow);
 };
 
+const SORTS = {
+  newest: ["timestamp", false],
+  oldest: ["timestamp", true],
+  largest: ["amount", false],
+  smallest: ["amount", true],
+};
+
+// Labels the transaction_stats RPC gives to rows with no category / merchant.
+const NULL_GROUP_LABEL = { category: "Uncategorized", merchant: "Unknown" };
+
+/**
+ * Filtered, sorted, paged transactions plus the total match count. Used by the
+ * list_transactions chat tool and the "Show your work" endpoint. Null filters
+ * are ignored; callers validate the values (utils/toolArgs.js).
+ *
+ * start (inclusive) / end (exclusive) are timestamps. `category` matches
+ * case-insensitively and `merchant` is a substring match, like the RPC's
+ * filters; groupBy + groupKey select exactly one of the RPC's groups.
+ *
+ * @returns {Promise<{rows: object[], count: number}>}
+ */
+export const findTransactionsByFilters = async (
+  userId,
+  { start, end, type, category, merchant, minAmount, maxAmount, suspiciousOnly, groupBy, groupKey, ids, sort = "newest", limit = 10, offset = 0 } = {}
+) => {
+  let q = supabase
+    .from("transactions")
+    .select("id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp", { count: "exact" })
+    .eq("user_id", userId);
+
+  if (ids) q = q.in("id", ids);
+  if (start) q = q.gte("timestamp", start);
+  if (end) q = q.lt("timestamp", end);
+  if (type) q = q.eq("type", type);
+  if (category) q = q.ilike("category", category);
+  if (merchant) q = q.ilike("merchant", `%${merchant}%`);
+  if (minAmount != null) q = q.gte("amount", minAmount);
+  if (maxAmount != null) q = q.lte("amount", maxAmount);
+  if (suspiciousOnly) q = q.eq("is_suspicious", true);
+  if (groupBy) {
+    q = groupKey === NULL_GROUP_LABEL[groupBy]
+      ? q.or(`${groupBy}.is.null,${groupBy}.eq.${groupKey}`)
+      : q.eq(groupBy, groupKey);
+  }
+
+  const [column, ascending] = SORTS[sort];
+  const { data, error, count } = await q
+    .order(column, { ascending })
+    .order("id") // tie-break, so pages don't overlap
+    .range(offset, offset + limit - 1);
+
+  if (error) throw error;
+  return { rows: data.map(fromRow), count: count ?? data.length };
+};
+
 export const getAllTransactionsForIngest = async () => {
   const { data, error } = await supabase
     .from("transactions")

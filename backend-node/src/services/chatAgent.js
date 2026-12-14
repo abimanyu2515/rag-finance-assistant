@@ -4,7 +4,7 @@ import { embedText } from "../utils/embedService.js";
 import { retrieveRelevantTransactions } from "../utils/retrieveContext.js";
 import { buildFinancialSummary } from "../utils/financialSummary.js";
 import { buildMessages, streamCompletion } from "../utils/aiService.js";
-import { TOOL_DEFINITIONS, TOOL_STATUS, executeTool, getDataOverview } from "../utils/financeTools.js";
+import { TOOL_DEFINITIONS, TOOL_STATUS, runTool, getDataOverview } from "../utils/financeTools.js";
 
 const MAX_TOOL_ROUNDS = 3;
 
@@ -26,7 +26,8 @@ const MAX_TOOL_ROUNDS = 3;
  * @param {string}   [p.language] - reply language code from voice input (services/sarvam.js LANGUAGES)
  * @param {(token: string) => void}  [p.onToken]
  * @param {(status: string) => void} [p.onStatus] - progress label while tools run
- * @returns {Promise<{reply: string, toolCalls: Array<{name, args, result}>}>}
+ * @returns {Promise<{reply: string, toolCalls: Array<{name, args, result}>, evidence: {steps: object[]}|null}>}
+ *   evidence: what each lookup covered, for the "Show your work" panel (null in rag mode)
  */
 export const runChat = async ({ userId, message, history = [], mode = "tools", language, onToken = () => {}, onStatus = () => {} }) => {
   const userName = (await findUserNameById(userId).catch(() => null)) || "the user";
@@ -53,7 +54,7 @@ const runRag = async ({ userId, userName, message, history, language, onToken })
   });
 
   const { content } = await streamCompletion({ messages, onToken });
-  return { reply: content, toolCalls: [] };
+  return { reply: content, toolCalls: [], evidence: null };
 };
 
 // Groq answers 400 (code "tool_use_failed") when the model writes a malformed tool call.
@@ -63,6 +64,7 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
   const overview = await getDataOverview(userId);
   const messages = buildMessages({ mode: "tools", question: message, history, userName, overview, language });
   const toolCalls = [];
+  const steps = [];
 
   let reply = "";
   const emit = (token) => {
@@ -100,17 +102,18 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
       result.toolCalls.map(async (call) => {
         const { name, arguments: args } = call.function;
         onStatus(TOOL_STATUS[name] ?? "Looking that up…");
-        const output = await executeTool(name, args, userId);
-        toolCalls.push({ name, args, result: output });
+        const { result: output, evidence } = await runTool(name, args, userId);
         console.log(`[chat tool] ${name} ${args} → ${output.error ? `error: ${output.error}` : "ok"}`);
-        return { id: call.id, output };
+        return { id: call.id, name, args, output, evidence };
       })
     );
 
-    for (const { id, output } of outputs) {
+    for (const { id, name, args, output, evidence } of outputs) {
+      toolCalls.push({ name, args, result: output });
+      steps.push(evidence);
       messages.push({ role: "tool", tool_call_id: id, content: JSON.stringify(output) });
     }
   }
 
-  return { reply, toolCalls };
+  return { reply, toolCalls, evidence: { steps } };
 };

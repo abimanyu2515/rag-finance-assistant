@@ -84,7 +84,8 @@ const Chatbot = () => {
         id: `${conversation._id}-${index}`,
         role: message.role,
         content: message.content,
-        created_at: new Date(message.created_at)
+        created_at: new Date(message.created_at),
+        evidence: message.evidence,
       }));
 
       setMessages(loadedMessages);
@@ -135,13 +136,16 @@ const Chatbot = () => {
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      let buffer = ''; // a network chunk can end in the middle of an event
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const text = decoder.decode(value, {stream: true})
-        const lines = text.split('\n').filter((l) => l.startsWith('data: '));
+        buffer += decoder.decode(value, {stream: true})
+        const complete = buffer.split('\n')
+        buffer = complete.pop() ?? ''
+        const lines = complete.filter((l) => l.startsWith('data: '));
 
         for (const line of lines) {
           const json = line.replace('data: ', "").trim();
@@ -159,6 +163,13 @@ const Chatbot = () => {
             if (parsed.token) {
               setMessages(prev => prev.map(msg => msg.id === aiMessageId ? 
                 {...msg, content: msg.content + parsed.token} : msg
+              ))
+            }
+
+            // Lookups behind the answer, for "Show your work"
+            if (parsed.evidence) {
+              setMessages(prev => prev.map(msg => msg.id === aiMessageId ?
+                {...msg, evidence: parsed.evidence} : msg
               ))
             }
 
@@ -241,6 +252,7 @@ const Chatbot = () => {
         onSuggestion={(prompt) => handleSendMessage(prompt)}
         onSpeak={voiceEnabled ? handleSpeak : undefined}
         speaking={speaking}
+        accessToken={ACCESS_TOKEN}
       />
       <ChatInput
         onSendMessage={handleSendMessage}

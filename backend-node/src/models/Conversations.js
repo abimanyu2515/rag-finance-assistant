@@ -24,7 +24,8 @@ const messageFromRow = (row) => ({
   _id: row.id,
   role: row.role,
   content: row.content,
-  created_at: row.timestamp,
+  created_at: row.created_at,
+  evidence: row.evidence ?? null, // "Show your work" data, assistant messages only
 });
 
 export const findConversationById = async (conversationId, userId) => {
@@ -97,17 +98,21 @@ export const listConversationsForUser = async (userId, limit = 15) => {
   }));
 };
 
-export const addMessage = async (conversationId, { role, content, created_at }) => {
-  const { data, error } = await supabase
-    .from("messages")
-    .insert({
-      conversation_id: conversationId,
-      role,
-      content,
-      created_at: created_at || new Date().toISOString(),
-    })
-    .select()
-    .single();
+export const addMessage = async (conversationId, { role, content, created_at, evidence }) => {
+  const row = {
+    conversation_id: conversationId,
+    role,
+    content,
+    created_at: created_at || new Date().toISOString(),
+  };
+  const insert = (values) => supabase.from("messages").insert(values).select().single();
+
+  let { data, error } = await insert(evidence ? { ...row, evidence } : row);
+  if (evidence && error?.code === "PGRST204") {
+    // Column not there yet: keep the reply, lose only its "Show your work" data.
+    console.warn("messages.evidence column not found: run the evidence migration at the bottom of backend-node/src/supabase/schema.sql in the Supabase SQL editor.");
+    ({ data, error } = await insert(row));
+  }
 
   if (error) throw error;
   return messageFromRow(data);
