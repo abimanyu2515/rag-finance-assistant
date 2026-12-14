@@ -1,6 +1,7 @@
 import { Message } from '@/types/chat'
 import { Loader2, Sparkles, Square, Volume2 } from 'lucide-react';
 import MarkdownContent from './MarkdownContent';
+import ShowWork from './ShowWork';
 
 export type SpeakState = 'loading' | 'playing'
 
@@ -10,9 +11,11 @@ type Props = {
   /** Read-aloud: undefined hides the button (voice disabled or still streaming) */
   onSpeak?: (message: Message) => void
   speakState?: SpeakState
+  /** undefined hides "Show your work" (signed out or still streaming) */
+  accessToken?: string
 }
 
-const MessageBubble = ({ message, initial, onSpeak, speakState }: Props) => {
+const MessageBubble = ({ message, initial, onSpeak, speakState, accessToken }: Props) => {
   const isUser = message.role === 'user';
   const isError = !isUser && message.content.startsWith('[Error');
   const canSpeak = !isUser && !isError && !!onSpeak && message.content.trim() !== '';
@@ -56,6 +59,10 @@ const MessageBubble = ({ message, initial, onSpeak, speakState }: Props) => {
             </button>
           )}
         </div>
+
+        {!isUser && !isError && message.evidence && accessToken && (
+          <ShowWork evidence={message.evidence} accessToken={accessToken} />
+        )}
       </div>
     </div>
   )

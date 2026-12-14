@@ -7,7 +7,8 @@ import { runChat } from "../services/chatAgent.js";
 import { isSupportedLanguage } from "../services/sarvam.js";
 
 // SSE event order (frontend app/(root)/ai-assistant/page.tsx relies on it):
-//   {conversationId} → {status}* → {token}* → {done} → {saved};  {error} on failure.
+//   {conversationId} → {status}* → {token}* → {evidence} → {done} → {saved};  {error} on failure.
+//   {evidence} is skipped in rag mode.
 const send = (res, payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`);
 
 export const chatWithAI = async (req, res) => {
@@ -52,7 +53,7 @@ export const chatWithAI = async (req, res) => {
     send(res, { conversationId: conversation._id });
 
     // ───────── TOOLS / RAG + STREAMED ANSWER ─────────
-    const { reply } = await runChat({
+    const { reply, evidence } = await runChat({
       userId,
       message,
       history: recentHistory,
@@ -62,11 +63,12 @@ export const chatWithAI = async (req, res) => {
       onStatus: (status) => send(res, { status }),
     });
 
+    if (evidence) send(res, { evidence });
     send(res, { done: true });
 
     // Save assistant message after streaming completes — another row,
     // not a re-write of the whole conversation.
-    await addMessage(conversation._id, { role: "assistant", content: reply });
+    await addMessage(conversation._id, { role: "assistant", content: reply, evidence });
 
     send(res, { saved: true });
   } catch (error) {

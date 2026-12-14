@@ -97,11 +97,14 @@ create table if not exists public.messages (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   role            text not null check (role in ('user', 'assistant')),
   content         text not null,
-  created_at     timestamptz not null default now()
+  -- "Show your work" data for assistant replies: the lookups, date ranges and
+  -- totals behind the answer (shape in utils/financeTools.js). Null otherwise.
+  evidence        jsonb,
+  created_at      timestamptz not null default now()
 );
 
 create index if not exists idx_messages_conversation_id
-  on public.messages (conversation_id, "timestamp" asc);
+  on public.messages (conversation_id, created_at asc);
 
 
 -- 6. Keep conversations.updated_at fresh whenever a message is added ----------
@@ -269,3 +272,10 @@ create policy "Users can view their own messages"
 --
 -- (then run section 3b above to create public.plaid_items, and
 --  `alter table public.plaid_items enable row level security;`)
+
+
+-- ============================================================================
+-- Migration for databases created before "Show your work" existed.
+-- Paste into the Supabase SQL editor once; safe to re-run.
+-- ============================================================================
+-- alter table public.messages add column if not exists evidence jsonb;

@@ -2,8 +2,10 @@ import express from "express";
 import { deleteTransactionsBySource, findTransactionsByUser } from "../models/Transactions.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { DEMO_PERSONAS, generateDemoTransactions } from "../services/demoData.js";
+import { findEvidenceTransactions } from "../services/evidence.js";
 import { importTransactions } from "../services/importTransactions.js";
 import { removeItems } from "../services/plaid.js";
+import { ToolArgError } from "../utils/toolArgs.js";
 
 const router = express.Router();
 
@@ -17,6 +19,18 @@ router.get("/", protect, async (req, res) => {
         res.json(transactions);
     } catch (err) {
         console.error("Error fetching transactions:", err);
+        res.status(500).json({ error: "Failed to fetch transactions" });
+    }
+});
+
+// GET /api/transactions/evidence?from&to&type&... — the transactions behind a figure
+// in a chat answer ("Show your work"), 20 per page
+router.get("/evidence", protect, async (req, res) => {
+    try {
+        res.json(await findEvidenceTransactions(req.user.id, req.query));
+    } catch (err) {
+        if (err instanceof ToolArgError) return res.status(400).json({ error: err.message });
+        console.error("Error fetching evidence transactions:", err);
         res.status(500).json({ error: "Failed to fetch transactions" });
     }
 });

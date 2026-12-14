@@ -1,7 +1,11 @@
 import { supabase } from "../config/supabase.js";
-import { fromRow } from "../models/Transactions.js";
+import { findTransactionsByFilters } from "../models/Transactions.js";
 import { embedText } from "./embedService.js";
 import { retrieveRelevantTransactions } from "./retrieveContext.js";
+import {
+  ToolArgError, parseDate, requireDate, checkRange, startOfDay, endOfDay, istDay,
+  oneOf, clampInt, optNumber, optText,
+} from "./toolArgs.js";
 
 /**
  * Read-only tools the chat model can call (see services/chatAgent.js).
@@ -13,69 +17,13 @@ import { retrieveRelevantTransactions } from "./retrieveContext.js";
  * Dates are calendar days in India time (YYYY-MM-DD), `to` is inclusive.
  * Bad arguments come back to the model as { error } so it can retry,
  * instead of failing the whole chat turn.
+ *
+ * Handlers return { result, evidence }: `result` goes to the model, `evidence`
+ * goes to the user's "Show your work" panel (never to the model). See the
+ * Evidence section below.
  */
 
-const TZ = "+05:30"; // the app's data is INR / India-local
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LIST_MAX = 50;
-
-class ToolArgError extends Error {}
-
-// ─── Argument helpers ───────────────────────────────────────────────────
-
-const parseDate = (value, field) => {
-  if (value == null || value === "") return null;
-  if (typeof value !== "string" || !DATE_RE.test(value) || Number.isNaN(Date.parse(value))) {
-    throw new ToolArgError(`${field} must be a date like 2026-03-31`);
-  }
-  return value;
-};
-
-const requireDate = (value, field) => {
-  const d = parseDate(value, field);
-  if (!d) throw new ToolArgError(`${field} is required (YYYY-MM-DD)`);
-  return d;
-};
-
-const checkRange = (from, to, fromField = "from", toField = "to") => {
-  if (from && to && from > to) throw new ToolArgError(`${fromField} must be on or before ${toField}`);
-};
-
-// Start of `day` in IST, and start of the day AFTER `day` (so `to` is inclusive).
-const startOfDay = (day) => (day ? `${day}T00:00:00${TZ}` : null);
-const endOfDay = (day) => {
-  if (!day) return null;
-  const next = new Date(`${day}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return `${next.toISOString().slice(0, 10)}T00:00:00${TZ}`;
-};
-
-const oneOf = (value, allowed, field, fallback) => {
-  if (value == null || value === "") return fallback;
-  if (!allowed.includes(value)) throw new ToolArgError(`${field} must be one of: ${allowed.join(", ")}`);
-  return value;
-};
-
-const clampInt = (value, min, max, fallback) => {
-  const n = Number.parseInt(value, 10);
-  return Number.isNaN(n) ? fallback : Math.min(Math.max(n, min), max);
-};
-
-const optNumber = (value, field) => {
-  if (value == null || value === "") return null;
-  const n = Number(value);
-  if (!Number.isFinite(n)) throw new ToolArgError(`${field} must be a number`);
-  return n;
-};
-
-// Free-text filters: trimmed, length-capped, LIKE wildcards stripped so the
-// model can't turn "exact category" into "match everything".
-const optText = (value, field) => {
-  if (value == null || value === "") return null;
-  if (typeof value !== "string") throw new ToolArgError(`${field} must be a string`);
-  const clean = value.replace(/[%_*\\]/g, "").trim().slice(0, 80);
-  return clean || null;
-};
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const pctChange = (from, to) => (from === 0 ? null : round2(((to - from) / from) * 100));
@@ -124,13 +72,70 @@ const totalsFromRows = (rows) => {
 };
 
 const compactTx = (t) => ({
-  date: t.timestamp?.slice(0, 10) ?? null,
+  date: istDay(t.timestamp),
   type: t.type,
   amount: round2(t.amount),
   merchant: t.merchant,
   category: t.category,
   suspicious: Boolean(t.isSuspicious),
 });
+
+// ─── Evidence ("Show your work") ────────────────────────────────────────
+//
+// evidence = { note?, sections: [{ label?, from, to, filters, totals, count,
+//              readCount?, query, groups: [{ label, totals, count, query }] }] }
+//
+// `query` is the GET /api/transactions/evidence query (services/evidence.js)
+// that returns exactly the transactions behind that figure. `count` is the
+// number at answer time, so the panel can tell when the data changed since.
+// Saved as JSON with the message: keep old shapes readable when changing it.
+
+const dropEmpty = (obj) =>
+  Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null && v !== false));
+
+// Rows from stats() → { debit?: { total, count }, credit?: { total, count } }
+const typeTotals = (rows) => {
+  const totals = {};
+  for (const type of ["debit", "credit"]) {
+    const own = rows.filter((r) => r.type === type);
+    if (own.length) {
+      totals[type] = { total: round2(own.reduce((s, r) => s + r.total, 0)), count: own.reduce((s, r) => s + r.count, 0) };
+    }
+  }
+  return totals;
+};
+
+const figure = (label, rows, query) => ({
+  label,
+  totals: typeTotals(rows),
+  count: rows.reduce((s, r) => s + r.count, 0),
+  query,
+});
+
+const buildSection = ({ label, from, to, filters = {}, rows, groups = [] }) => {
+  const used = dropEmpty(filters);
+  const query = dropEmpty({ from, to, ...used });
+  return {
+    ...figure(label, rows, query),
+    from,
+    to,
+    filters: used,
+    groups: groups.map((g) => figure(g.label, g.rows, { ...query, ...g.query })),
+  };
+};
+
+// One group per category / merchant, matched exactly (the merchant filter is a substring match).
+const keyGroups = (rows, groupBy, keys) =>
+  keys.map((key) => ({
+    label: key,
+    rows: rows.filter((r) => r.key === key),
+    query: { group_by: groupBy, group_key: key },
+  }));
+
+const lastDayOfMonth = (month) => {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
 
 // ─── Tool handlers ──────────────────────────────────────────────────────
 
@@ -139,7 +144,14 @@ const handlers = {
     const from = requireDate(args.from, "from");
     const to = requireDate(args.to, "to");
     checkRange(from, to);
-    return { from, to, ...totalsFromRows(await stats(userId, { from, to })) };
+    const rows = await stats(userId, { from, to });
+    const groups = [["Spending", "debit"], ["Income", "credit"]]
+      .map(([label, type]) => ({ label, rows: rows.filter((r) => r.type === type), query: { type } }))
+      .filter((g) => g.rows.length);
+    return {
+      result: { from, to, ...totalsFromRows(rows) },
+      evidence: { sections: [buildSection({ from, to, rows, groups })] },
+    };
   },
 
   async spend_by_category(userId, args) {
@@ -147,11 +159,20 @@ const handlers = {
     const to = requireDate(args.to, "to");
     checkRange(from, to);
     const type = oneOf(args.type, ["debit", "credit"], "type", "debit");
-    const rows = byKey(await stats(userId, { from, to, groupBy: "category", type }));
+    const raw = await stats(userId, { from, to, groupBy: "category", type });
+    const rows = byKey(raw);
     return {
-      from, to, type,
-      total: round2(rows.reduce((s, r) => s + r.total, 0)),
-      categories: rows.map((r) => ({ category: r.key, total: r.total, count: r.count })),
+      result: {
+        from, to, type,
+        total: round2(rows.reduce((s, r) => s + r.total, 0)),
+        categories: rows.map((r) => ({ category: r.key, total: r.total, count: r.count })),
+      },
+      evidence: {
+        sections: [buildSection({
+          from, to, filters: { type }, rows: raw,
+          groups: keyGroups(raw, "category", rows.map((r) => r.key)),
+        })],
+      },
     };
   },
 
@@ -162,11 +183,22 @@ const handlers = {
     const type = oneOf(args.type, ["debit", "credit"], "type", "debit");
     const category = optText(args.category, "category");
     const limit = clampInt(args.limit, 1, 20, 5);
-    const rows = byKey(await stats(userId, { from, to, groupBy: "merchant", type, category }));
+    const raw = await stats(userId, { from, to, groupBy: "merchant", type, category });
+    const rows = byKey(raw);
+    const top = rows.slice(0, limit);
     return {
-      from, to, type, category,
-      merchants: rows.slice(0, limit).map((r) => ({ merchant: r.key, total: r.total, count: r.count })),
-      merchants_in_range: rows.length,
+      result: {
+        from, to, type, category,
+        merchants: top.map((r) => ({ merchant: r.key, total: r.total, count: r.count })),
+        merchants_in_range: rows.length,
+      },
+      evidence: {
+        ...(rows.length > top.length && { note: `Top ${top.length} of ${rows.length} merchants` }),
+        sections: [buildSection({
+          from, to, filters: { type, category }, rows: raw,
+          groups: keyGroups(raw, "merchant", top.map((r) => r.key)),
+        })],
+      },
     };
   },
 
@@ -177,9 +209,22 @@ const handlers = {
     const category = optText(args.category, "category");
     const rows = await stats(userId, { from, to, groupBy: "month", category });
     const months = [...new Set(rows.map((r) => r.key))].sort();
+    const groups = months.map((m) => {
+      const first = `${m}-01`;
+      const last = lastDayOfMonth(m);
+      return {
+        label: m,
+        rows: rows.filter((r) => r.key === m),
+        // The first and last month may be cut short by the requested range.
+        query: { from: first < from ? from : first, to: last > to ? to : last },
+      };
+    });
     return {
-      from, to, category,
-      months: months.map((m) => ({ month: m, ...totalsFromRows(rows.filter((r) => r.key === m)) })),
+      result: {
+        from, to, category,
+        months: months.map((m) => ({ month: m, ...totalsFromRows(rows.filter((r) => r.key === m)) })),
+      },
+      evidence: { sections: [buildSection({ from, to, filters: { category }, rows, groups })] },
     };
   },
 
@@ -221,7 +266,15 @@ const handlers = {
         })
         .sort((x, y) => Math.abs(y.change) - Math.abs(x.change));
     }
-    return result;
+
+    const period = (label, from, to, raw, keys) => buildSection({
+      label, from, to, filters: { type }, rows: raw,
+      groups: groupBy === "category" ? keyGroups(raw, "category", keys.map((r) => r.key)) : [],
+    });
+    return {
+      result,
+      evidence: { sections: [period("Period A", aFrom, aTo, a, aRows), period("Period B", bFrom, bTo, b, bRows)] },
+    };
   },
 
   async list_transactions(userId, args) {
@@ -236,35 +289,28 @@ const handlers = {
     const sort = oneOf(args.sort, ["newest", "oldest", "largest", "smallest"], "sort", "newest");
     const limit = clampInt(args.limit, 1, LIST_MAX, 10);
 
-    let q = supabase
-      .from("transactions")
-      .select("id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp", { count: "exact" })
-      .eq("user_id", userId);
+    const suspiciousOnly = args.suspicious_only === true;
 
-    if (from) q = q.gte("timestamp", startOfDay(from));
-    if (to) q = q.lt("timestamp", endOfDay(to));
-    if (type) q = q.eq("type", type);
-    if (category) q = q.ilike("category", category);
-    if (merchant) q = q.ilike("merchant", `%${merchant}%`);
-    if (minAmount != null) q = q.gte("amount", minAmount);
-    if (maxAmount != null) q = q.lte("amount", maxAmount);
-    if (args.suspicious_only === true) q = q.eq("is_suspicious", true);
+    const { rows, count } = await findTransactionsByFilters(userId, {
+      start: startOfDay(from), end: endOfDay(to),
+      type, category, merchant, minAmount, maxAmount, suspiciousOnly, sort, limit,
+    });
 
-    const [column, ascending] = {
-      newest: ["timestamp", false],
-      oldest: ["timestamp", true],
-      largest: ["amount", false],
-      smallest: ["amount", true],
-    }[sort];
-
-    const { data, error, count } = await q.order(column, { ascending }).limit(limit);
-    if (error) throw error;
-
+    const section = buildSection({
+      from, to, rows: [],
+      filters: { type, category, merchant, min_amount: minAmount, max_amount: maxAmount, suspicious_only: suspiciousOnly },
+    });
     return {
-      sort,
-      matching_count: count ?? data.length,
-      returned: data.length,
-      transactions: data.map(fromRow).map(compactTx),
+      result: {
+        sort,
+        matching_count: count,
+        returned: rows.length,
+        transactions: rows.map(compactTx),
+      },
+      // Same sort as the tool, so the panel starts with the rows the model read.
+      evidence: {
+        sections: [{ ...section, count, readCount: rows.length, query: { ...section.query, sort } }],
+      },
     };
   },
 
@@ -274,9 +320,20 @@ const handlers = {
     const embedding = await embedText(query);
     const rows = await retrieveRelevantTransactions(userId, embedding);
     return {
-      query,
-      note: "Semantic matches only (top 8, may be incomplete). Use the other tools for totals.",
-      transactions: rows.map((t) => ({ ...compactTx(t), similarity: round2(t.relevanceScore) })),
+      result: {
+        query,
+        note: "Semantic matches only (top 8, may be incomplete). Use the other tools for totals.",
+        transactions: rows.map((t) => ({ ...compactTx(t), similarity: round2(t.relevanceScore) })),
+      },
+      evidence: {
+        note: `Closest matches by meaning for “${query}”, may be incomplete`,
+        sections: [{
+          ...buildSection({ from: null, to: null, rows: [] }),
+          count: rows.length,
+          readCount: rows.length,
+          query: { ids: rows.map((t) => t._id).join(",") },
+        }],
+      },
     };
   },
 };
@@ -393,30 +450,50 @@ export const TOOL_STATUS = {
   search_transactions: "Searching your transactions…",
 };
 
+// Names shown in the "Show your work" panel.
+const TOOL_TITLE = {
+  totals_for_range: "Totals",
+  spend_by_category: "Totals by category",
+  top_merchants: "Top merchants",
+  monthly_totals: "Month by month totals",
+  compare_periods: "Period comparison",
+  list_transactions: "Transaction list",
+  search_transactions: "Search by meaning",
+};
+
 /**
- * Runs one tool call. Never throws: returns the result object, or { error }.
+ * Runs one tool call. Never throws: a failed call gives result { error } and
+ * evidence marked `failed`.
  * @param {string} name     - tool name from the model
  * @param {string|object} rawArgs - JSON string (as Groq sends it) or object
  * @param {string} userId   - authenticated user id (server-side only)
+ * @returns {Promise<{result: object, evidence: object}>}
  */
-export const executeTool = async (name, rawArgs, userId) => {
-  const handler = handlers[name];
-  if (!handler) return { error: `Unknown tool "${name}"` };
-  if (!userId) return { error: "No user" };
+export const runTool = async (name, rawArgs, userId) => {
+  const known = Object.hasOwn(handlers, name);
+  const step = { tool: name, title: known ? TOOL_TITLE[name] ?? name : "Unknown lookup" };
+  const fail = (error) => ({ result: { error }, evidence: { ...step, failed: true, sections: [] } });
+
+  if (!known) return fail(`Unknown tool "${name}"`);
+  if (!userId) return fail("No user");
 
   let args;
   try {
     args = typeof rawArgs === "string" ? JSON.parse(rawArgs || "{}") : rawArgs ?? {};
-    if (typeof args !== "object" || Array.isArray(args)) throw new Error();
+    if (args === null || typeof args !== "object" || Array.isArray(args)) throw new Error();
   } catch {
-    return { error: "Arguments must be a JSON object" };
+    return fail("Arguments must be a JSON object");
   }
 
   try {
-    return await handler(userId, args);
+    const { result, evidence } = await handlers[name](userId, args);
+    return { result, evidence: { ...step, ...evidence } };
   } catch (err) {
-    if (err instanceof ToolArgError) return { error: err.message };
+    if (err instanceof ToolArgError) return fail(err.message);
     console.error(`Tool ${name} failed:`, err);
-    return { error: "The lookup failed. Answer with what you have or say the data is unavailable." };
+    return fail("The lookup failed. Answer with what you have or say the data is unavailable.");
   }
 };
+
+/** Runs one tool call and returns only what the model would see: the result, or { error }. */
+export const executeTool = async (name, rawArgs, userId) => (await runTool(name, rawArgs, userId)).result;
