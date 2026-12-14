@@ -18,8 +18,10 @@ import { dateTokens, resolve } from "./evalDates.js";
  *
  * Ground truth for each question comes from calling the same read-only
  * tool directly (no LLM). An answer passes when every expected number
- * (±₹1 or 0.5%) and expected text appears in it. Questions without an
- * `expect` block are left for manual grading.
+ * (±₹1 or 0.5%, counts exact) and expected text appears in it. Questions without an
+ * `expect` block are left for manual grading. Questions whose ground truth
+ * is missing (wrong data loaded, failed lookup) are "invalid": not asked,
+ * not scored, but counted in the report.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -66,23 +68,28 @@ const pick = (obj, pathStr) => {
 const numbersIn = (text) =>
   (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((s) => Number(s.replace(/,/g, ""))).filter(Number.isFinite);
 
-const hasNumber = (answer, expected) => {
-  const tol = Math.max(1, Math.abs(expected) * 0.005);
+const hasNumber = (answer, expected, exact = false) => {
+  if (expected === 0 && /\b(no|none|zero|not any)\b/i.test(answer)) return true;
+  const tol = exact ? 0 : Math.max(1, Math.abs(expected) * 0.005);
   return numbersIn(answer).some((n) => Math.abs(n - Math.abs(expected)) <= tol);
 };
+
+// Expected paths the ground truth has no value for: the question can't be graded.
+const missingTruth = (truth, expect) => [
+  ...(expect?.numbers ?? []).filter((p) => typeof pick(truth, p) !== "number"),
+  ...(expect?.texts ?? []).filter((p) => pick(truth, p) == null),
+];
 
 const grade = (answer, truth, expect) => {
   if (!expect) return { verdict: "manual", missing: [] };
   const missing = [];
   for (const p of expect.numbers ?? []) {
     const v = pick(truth, p);
-    if (typeof v !== "number") missing.push(`${p} (no ground truth)`);
-    else if (!hasNumber(answer, v)) missing.push(`${p}=${v}`);
+    if (!hasNumber(answer, v, /count$/.test(p))) missing.push(`${p}=${v}`);
   }
   for (const p of expect.texts ?? []) {
     const v = pick(truth, p);
-    if (v == null) missing.push(`${p} (no ground truth)`);
-    else if (!answer.toLowerCase().includes(String(v).toLowerCase())) missing.push(`${p}="${v}"`);
+    if (!answer.toLowerCase().includes(String(v).toLowerCase())) missing.push(`${p}="${v}"`);
   }
   return { verdict: missing.length ? "fail" : "pass", missing };
 };
@@ -119,32 +126,48 @@ const main = async () => {
   const rows = [];
   for (const q of selected) {
     const args = Object.fromEntries(Object.entries(q.truth.args).map(([k, v]) => [k, resolve(v, tokens)]));
-    const truth = await executeTool(q.truth.tool, args, user.id);
+    let truth = await executeTool(q.truth.tool, args, user.id);
+    if (truth.error) {
+      await sleep(2000);
+      truth = await executeTool(q.truth.tool, args, user.id);
+    }
     const row = { q, args, truth, results: {} };
+    rows.push(row);
+
+    const noTruth = truth.error ? [truth.error] : missingTruth(truth, q.expect);
+    if (noTruth.length) {
+      const missing = noTruth.map((p) => `no ground truth: ${p}`);
+      for (const mode of modes) row.results[mode] = { reply: "", toolCalls: [], verdict: "invalid", missing };
+      console.log(`Q${q.id} ${q.question} … invalid (${missing.join("; ")})`);
+      continue;
+    }
 
     for (const mode of modes) {
       process.stdout.write(`Q${q.id} [${mode}] ${q.question} … `);
       const out = await ask(user.id, q.question, mode, q.language);
-      const g = out.error ? { verdict: "error", missing: [out.error] } : grade(out.reply, truth, q.expect);
+      const problem = out.error || (!out.reply.trim() && `empty reply, finish_reason=${out.finishReason}`);
+      const g = problem ? { verdict: "error", missing: [problem] } : grade(out.reply, truth, q.expect);
       row.results[mode] = { ...out, ...g };
-      console.log(g.verdict);
+      console.log(problem ? `error (${problem})` : g.verdict);
       await sleep(PAUSE_MS);
     }
-    rows.push(row);
   }
 
   // ─── Report ───
   const score = (mode) => {
-    const graded = rows.filter((r) => ["pass", "fail", "error"].includes(r.results[mode]?.verdict));
+    const graded = rows.filter((r) => r.q.expect && ["pass", "fail", "error"].includes(r.results[mode]?.verdict));
     const passed = graded.filter((r) => r.results[mode].verdict === "pass").length;
     return { passed, graded: graded.length, pct: graded.length ? Math.round((passed / graded.length) * 100) : 0 };
   };
+
+  const invalid = rows.filter((r) => r.results[modes[0]]?.verdict === "invalid").length;
 
   const lines = [];
   lines.push(`# Chat evaluation: plain RAG vs tools + RAG`, "");
   lines.push(`- Run: ${new Date().toISOString()} · today (IST): ${tokens.today}`);
   lines.push(`- Model: \`${process.env.GROQ_MODEL || "qwen/qwen3.8-27b"}\` · user: ${email} · questions: ${rows.length}`);
-  lines.push(`- Auto grading: an answer passes when every expected number (±₹1 or 0.5%) and name appears in it. "manual" = grade by hand.`, "");
+  lines.push(`- Auto grading: an answer passes when every expected number (±₹1 or 0.5%, counts exact) and name appears in it. "error" = the turn failed or the reply was empty (counts as not passed). "manual" = grade by hand.`);
+  lines.push(`- Invalid questions (no ground truth in this user's data, left out of the accuracy): ${invalid}`, "");
   lines.push(`## Accuracy`, "", `| Mode | Passed | Auto graded | Accuracy |`, `|---|---|---|---|`);
   for (const mode of modes) {
     const s = score(mode);
@@ -176,6 +199,7 @@ const main = async () => {
     const s = score(mode);
     console.log(`${mode}: ${s.passed}/${s.graded} (${s.pct}%)`);
   }
+  if (invalid) console.log(`${invalid} invalid question(s) left out. Does this user have only young_professional demo data?`);
   console.log(`Wrote ${path.join(EVAL_DIR, "results.md")}`);
 };
 

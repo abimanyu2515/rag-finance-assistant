@@ -26,7 +26,7 @@ const MAX_TOOL_ROUNDS = 3;
  * @param {string}   [p.language] - reply language code from voice input (services/sarvam.js LANGUAGES)
  * @param {(token: string) => void}  [p.onToken]
  * @param {(status: string) => void} [p.onStatus] - progress label while tools run
- * @returns {Promise<{reply: string, toolCalls: Array<{name, args, result}>, evidence: {steps: object[]}|null}>}
+ * @returns {Promise<{reply: string, toolCalls: Array<{name, args, result}>, finishReason: string|null, evidence: {steps: object[]}|null}>}
  *   evidence: what each lookup covered, for the "Show your work" panel (null in rag mode)
  */
 export const runChat = async ({ userId, message, history = [], mode = "tools", language, onToken = () => {}, onStatus = () => {} }) => {
@@ -53,12 +53,16 @@ const runRag = async ({ userId, userName, message, history, language, onToken })
     relevantTransactions,
   });
 
-  const { content } = await streamCompletion({ messages, onToken });
-  return { reply: content, toolCalls: [], evidence: null };
+  const { content, finishReason } = await streamCompletion({ messages, onToken });
+  return { reply: content, toolCalls: [], finishReason, evidence: null };
 };
 
-// Groq answers 400 (code "tool_use_failed") when the model writes a malformed tool call.
-const isToolCallFailure = (err) => err?.status === 400;
+// The model wrote a malformed tool call. Groq reports it as a 400 (code "tool_use_failed"),
+// or as an error event mid-stream, which the SDK throws without a status.
+const isToolCallFailure = (err) =>
+  err?.status === 400 ||
+  err?.error?.code === "tool_use_failed" ||
+  /tool call validation failed/i.test(err?.message ?? "");
 
 const runTools = async ({ userId, userName, message, history, language, onToken, onStatus }) => {
   const overview = await getDataOverview(userId);
@@ -67,6 +71,7 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
   const steps = [];
 
   let reply = "";
+  let finishReason = null;
   const emit = (token) => {
     reply += token;
     onToken(token);
@@ -75,21 +80,28 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     const lastRound = round === MAX_TOOL_ROUNDS; // out of tool budget: force an answer
 
+    const request = {
+      messages,
+      onToken: emit,
+      tools: TOOL_DEFINITIONS,
+      toolChoice: lastRound ? "none" : "auto",
+    };
+
     let result;
     try {
-      result = await streamCompletion({
-        messages,
-        onToken: emit,
-        tools: TOOL_DEFINITIONS,
-        toolChoice: lastRound ? "none" : "auto",
+      result = await streamCompletion(request).catch((err) => {
+        if (reply || !isToolCallFailure(err)) throw err;
+        console.warn("Bad tool call from the model, retrying once:", err.message);
+        return streamCompletion(request);
       });
     } catch (err) {
       if (reply || !isToolCallFailure(err)) throw err;
-      // Bad tool call from the model: answer with what we have instead of failing the turn.
+      // Bad tool call twice in a row: answer with what we have instead of failing the turn.
       console.warn("Tool call rejected by Groq, answering without tools:", err.error ?? err.message);
-      await streamCompletion({ messages, onToken: emit, tools: TOOL_DEFINITIONS, toolChoice: "none" });
+      ({ finishReason } = await streamCompletion({ ...request, toolChoice: "none" }));
       break;
     }
+    finishReason = result.finishReason;
 
     if (result.toolCalls.length === 0) break;
 
@@ -115,5 +127,5 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
     }
   }
 
-  return { reply, toolCalls, evidence: { steps } };
+  return { reply, toolCalls, finishReason, evidence: { steps } };
 };

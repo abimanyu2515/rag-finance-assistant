@@ -32,7 +32,22 @@ Next.js 16 App Router client for the finance app: sign in, dashboard, transactio
 ## Gotchas
 
 - A new protected page needs both a `PageShell` wrapper and an entry in the `proxy.ts` `matcher`, or it renders unprotected.
+- Auth is NextAuth v4 (`next-auth` 4.x, `getToken` in `proxy.ts`), not Auth.js v5, so v5 docs and APIs don't apply.
 - `constants/index.ts` `stats` holds hardcoded sample values, not live data.
-- `next dev` writes a managed Next.js block (between `<!-- BEGIN:nextjs-agent-rules -->` markers) into this file when it detects an AI agent. Leave it in place and commit it.
+- `next dev` writes a managed Next.js block (between `<!-- BEGIN:nextjs-agent-rules -->
 
-_Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
