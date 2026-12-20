@@ -71,7 +71,7 @@ const Chatbot = () => {
     }
   };
 
-  const loadConversation = async (conversationId: string) => {
+  const loadConversation = useCallback(async (conversationId: string) => {
     if (!ACCESS_TOKEN) return;
     try {
       const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}`, {
@@ -94,7 +94,7 @@ const Chatbot = () => {
       console.error('Error loading conversation:', error);
       toast.error('Couldn’t open that conversation', { description: 'Please try again.' });
     }
-  }
+  }, [ACCESS_TOKEN]);
 
   // Remove the assistant placeholder bubble if nothing was streamed into it
   const dropIfEmpty = (id: string) =>
@@ -228,7 +228,7 @@ const Chatbot = () => {
       window.removeEventListener('ai-chat:select-conversation', handleSelectConversation as EventListener);
       window.removeEventListener('ai-chat:new-conversation', handleNewConversation);
     };
-  }, [ACCESS_TOKEN, stopAudio]);
+  }, [loadConversation, stopAudio]);
 
   const handleSendMessage = (content: string, language?: string) => {
     const newMessage: Message = {

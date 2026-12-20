@@ -70,7 +70,7 @@ const SignUp = () => {
           type="password"
         />
 
-        <button type="submit" className="h-12 rounded-lg border-2 border-yellow-300 bg-yellow-400 px-3 text-black hover:bg-black hover:text-yellow-300 hover:font-semibold cursor-pointer">Sign Up</button>
+        <button type="submit" disabled={loading} className="h-12 rounded-lg border-2 border-yellow-300 bg-yellow-400 px-3 text-black hover:bg-black hover:text-yellow-300 hover:font-semibold cursor-pointer disabled:cursor-wait disabled:opacity-70">{loading ? "Creating account…" : "Sign Up"}</button>
 
         <FooterLink text="Already have an account?" linkText="Sign In" href="/sign-in" />
       </form>

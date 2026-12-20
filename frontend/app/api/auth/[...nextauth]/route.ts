@@ -1,7 +1,7 @@
-import NextAuth from "next-auth"
+import NextAuth, { type NextAuthOptions } from "next-auth"
 import CredentialsProvider from "next-auth/providers/credentials"
 
-const authOptions = {
+const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
       name: 'Credentials',
@@ -61,16 +61,16 @@ const authOptions = {
     })
   ],
   callbacks: {
-    async jwt({ token, user }: { token: any, user: any }) {
+    async jwt({ token, user }) {
       if (user) {
-        token.accessToken = (user as any).token;
+        token.accessToken = user.token;
         token.userId = user.id ?? token.sub;
         token.name = user.name;
         token.email = user.email;
       }
       return token;
     },
-    async session({ session, token }: { session: any, token: any }) {
+    async session({ session, token }) {
         const resolvedUserId = token.userId ?? token.sub
         session.accessToken = token.accessToken
         session.user = {
@@ -89,7 +89,7 @@ const authOptions = {
   },
 
   session: {
-    strategy: 'jwt' as const,
+    strategy: 'jwt',
   }
 }
 

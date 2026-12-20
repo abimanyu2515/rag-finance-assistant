@@ -12,8 +12,8 @@ const SignIn = () => {
     e.preventDefault();
     const res = await signIn('credentials', {
       redirect: false,
-      email: (e.target as any).email.value,
-      password: (e.target as any).password.value,
+      email: (e.target as HTMLFormElement).email.value,
+      password: (e.target as HTMLFormElement).password.value,
     })
 
     if (res?.error) {
