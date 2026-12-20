@@ -145,18 +145,19 @@ const syncItem = async (userId, item) => {
     await updatePlaidItemCursor(item._id, cursor);
     return result;
   }
-  return { inserted: 0, skipped: 0, invalid: 0, embedded: 0, pending: true };
+  return { inserted: 0, skipped: 0, invalid: 0, flagged: 0, embedded: 0, pending: true };
 };
 
 const sumResults = (results) =>
   results.reduce(
     (acc, r) => {
-      for (const k of ["inserted", "skipped", "invalid", "embedded"]) acc[k] += r[k] ?? 0;
+      for (const k of ["inserted", "skipped", "invalid", "flagged", "embedded"]) acc[k] += r[k] ?? 0;
+      if (r.fraudError) acc.fraudError = r.fraudError;
       if (r.embedError) acc.embedError = r.embedError;
       if (r.pending) acc.pending = true;
       return acc;
     },
-    { inserted: 0, skipped: 0, invalid: 0, embedded: 0 }
+    { inserted: 0, skipped: 0, invalid: 0, flagged: 0, embedded: 0 }
   );
 
 export const exchangePublicToken = async (userId, publicToken, institutionName) => {

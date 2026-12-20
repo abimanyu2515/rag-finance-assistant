@@ -11,7 +11,7 @@ import {
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/ConfirmDialog'
 
-type ImportResult = { inserted: number; skipped: number; embedded: number; embedError?: string; pending?: boolean }
+type ImportResult = { inserted: number; skipped: number; flagged?: number; fraudError?: string; embedded: number; embedError?: string; pending?: boolean }
 type PlaidItem = { _id: string; institutionName: string | null }
 
 const PERSONAS = [
@@ -32,12 +32,13 @@ const describe = (title: string, r: ImportResult): Outcome => {
   }
   const parts = [`${r.inserted} added`]
   if (r.skipped) parts.push(`${r.skipped} already imported`)
-  if (r.embedError) {
-    return {
-      title,
-      description: `${parts.join(' · ')}. Not yet searchable by the assistant: ${r.embedError}`,
-      warning: true,
-    }
+  if (r.flagged) parts.push(`${r.flagged} flagged as unusual`)
+  const problems = [
+    r.embedError && `Not yet searchable by the assistant: ${r.embedError}`,
+    r.fraudError && `Not checked for fraud: ${r.fraudError}`,
+  ].filter(Boolean)
+  if (problems.length) {
+    return { title, description: `${parts.join(' · ')}. ${problems.join('. ')}`, warning: true }
   }
   return { title, description: parts.join(' · ') }
 }

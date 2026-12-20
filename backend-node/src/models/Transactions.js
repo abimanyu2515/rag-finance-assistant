@@ -2,6 +2,9 @@ export const TABLE_NAME = 'transactions';
 
 import { supabase } from "../config/supabase.js";
 
+const COLUMNS =
+  "id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp, fraud_score, fraud_reasons, fraud_review";
+
 /**
  * Thin data-access layer for the `transactions` table.
  * Field names are mapped snake_case (Postgres) <-> camelCase (app code)
@@ -20,6 +23,9 @@ export const fromRow = (row) =>
     type: row.type,
     isSuspicious: row.is_suspicious,
     timestamp: row.timestamp,
+    fraudScore: row.fraud_score,
+    fraudReasons: row.fraud_reasons, // [{ code, text, contribution }] on alerts, else null
+    fraudReview: row.fraud_review, // 'confirmed' | 'dismissed' | null
   };
 
 export const findTransactionsByUser = async (
@@ -28,7 +34,7 @@ export const findTransactionsByUser = async (
 ) => {
   const { data, error } = await supabase
     .from("transactions")
-    .select("id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp")
+    .select(COLUMNS)
     .eq("user_id", userId)
     .order("timestamp", { ascending: sort === "asc" })
     .limit(limit);
@@ -64,7 +70,7 @@ export const findTransactionsByFilters = async (
 ) => {
   let q = supabase
     .from("transactions")
-    .select("id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp", { count: "exact" })
+    .select(COLUMNS, { count: "exact" })
     .eq("user_id", userId);
 
   if (ids) q = q.in("id", ids);
@@ -95,7 +101,7 @@ export const findTransactionsByFilters = async (
 export const getAllTransactionsForIngest = async () => {
   const { data, error } = await supabase
     .from("transactions")
-    .select("id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp, embedding");
+    .select(`${COLUMNS}, embedding`);
 
   if (error) throw error;
   return data.map((row) => ({ ...fromRow(row), embedding: row.embedding }));
@@ -120,7 +126,7 @@ export const upsertTransactions = async (rows) => {
   const { data, error } = await supabase
     .from("transactions")
     .upsert(rows, { onConflict: "user_id,source,external_id", ignoreDuplicates: true })
-    .select("id, user_id, amount, category, merchant, name, type, is_suspicious, timestamp");
+    .select(COLUMNS);
 
   if (error) throw error;
   return data.map(fromRow);
@@ -135,4 +141,92 @@ export const deleteTransactionsBySource = async (userId, source) => {
 
   if (error) throw error;
   return count ?? 0;
+};
+
+// ─── Fraud detection (services/fraud/) ──────────────────────────────────
+
+const PAGE = 1000; // PostgREST returns at most this many rows per request
+
+/** Every debit of the user, oldest first. */
+export const findAllDebits = async (userId) => {
+  const rows = [];
+  for (;;) {
+    const { data, error } = await supabase
+      .from("transactions")
+      .select(COLUMNS)
+      .eq("user_id", userId)
+      .eq("type", "debit")
+      .order("timestamp")
+      .order("id")
+      .range(rows.length, rows.length + PAGE - 1);
+
+    if (error) throw error;
+    rows.push(...data.map(fromRow));
+    if (data.length < PAGE) return rows;
+  }
+};
+
+/** @param {Array<{ id: string, score: number|null, reasons: object[]|null }>} scores */
+export const saveFraudScores = async (userId, scores) => {
+  if (scores.length === 0) return;
+  const { error } = await supabase.rpc("apply_fraud_scores", { p_user_id: userId, p_rows: scores });
+  if (error?.code === "PGRST202") {
+    throw new Error("apply_fraud_scores RPC not found: run the fraud detection migration in backend-node/src/supabase/schema.sql.");
+  }
+  if (error) throw error;
+};
+
+export const FRAUD_STATUSES = ["open", "confirmed", "dismissed"];
+
+// An alert is a row with reasons; "open" means not reviewed yet.
+const withStatus = (query, status) => {
+  const alerts = query.not("fraud_reasons", "is", null);
+  return status === "open" ? alerts.is("fraud_review", null) : alerts.eq("fraud_review", status);
+};
+
+export const findFraudAlerts = async (userId, status, limit = 100) => {
+  const { data, error } = await withStatus(supabase.from("transactions").select(COLUMNS).eq("user_id", userId), status)
+    .order("timestamp", { ascending: false })
+    .order("id")
+    .limit(limit);
+
+  if (error) throw error;
+  return data.map(fromRow);
+};
+
+/** @returns {Promise<{ open, confirmed, dismissed, debits, scored }>} row counts */
+export const countFraudAlerts = async (userId) => {
+  const rows = () => supabase.from("transactions").select("id", { count: "exact", head: true }).eq("user_id", userId);
+  const queries = {
+    ...Object.fromEntries(FRAUD_STATUSES.map((status) => [status, withStatus(rows(), status)])),
+    debits: rows().eq("type", "debit"),
+    scored: rows().not("fraud_score", "is", null),
+  };
+  const counts = await Promise.all(
+    Object.entries(queries).map(async ([name, query]) => {
+      const { count, error } = await query;
+      if (error) throw error;
+      return [name, count ?? 0];
+    })
+  );
+  return Object.fromEntries(counts);
+};
+
+/** Saves the user's verdict. Returns the updated alert, or null if it isn't one of theirs. */
+export const reviewFraudAlert = async (userId, id, review) => {
+  const { data, error } = await supabase
+    .from("transactions")
+    .update({
+      fraud_review: review,
+      fraud_reviewed_at: review ? new Date().toISOString() : null,
+      is_suspicious: review !== "dismissed",
+    })
+    .eq("user_id", userId)
+    .eq("id", id)
+    .not("fraud_reasons", "is", null)
+    .select(COLUMNS)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data && fromRow(data);
 };

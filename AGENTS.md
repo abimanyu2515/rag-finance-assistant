@@ -24,7 +24,9 @@ Frontend (`cd frontend`):
 - `npm run dev` / `npm run build` / `npm run start`
 - `npm run lint` — ESLint (the only static check in the repo)
 
-There is no test suite in either project. The closest thing is the chat eval: `node src/scripts/evalChat.js --email <user> [--modes rag,tools] [--only 1,4]` (in `backend-node`) runs `eval/questions.json` through both chat modes against a user with `young_professional` demo data and writes `eval/results.md` (questions with a `language` field are passed as voice-language turns) (ground truth comes from calling the tools directly).
+`npm test` (in `backend-node`) runs the only unit tests, for the fraud detector. `node src/scripts/evalFraud.js [--sparkov eval/data/fraudTrain.csv]` (no DB, no LLM) measures its precision and recall and writes `eval/fraud-results.md`; run it after changing anything in `services/fraud/` or `demoData.js`, and if the tuning seeds prefer another threshold, update `THRESHOLD` in `detector.js`. Don't tune on the test seeds.
+
+The chat has an eval instead of tests: `node src/scripts/evalChat.js --email <user> [--modes rag,tools] [--only 1,4]` (in `backend-node`) runs `eval/questions.json` through both chat modes against a user with `young_professional` demo data and writes `eval/results.md` (questions with a `language` field are passed as voice-language turns) (ground truth comes from calling the tools directly).
 
 `node src/scripts/checkEvidence.js --email <user>` (no LLM, read-only) checks that the transactions behind every "Show your work" figure add up to what the tools reported. Run it after changing a tool, `transaction_stats` or `findTransactionsByFilters`.
 
@@ -46,6 +48,7 @@ Schema lives in `backend-node/src/supabase/schema.sql` (README says `supabase/sc
 - `transactions.source` (`manual` | `demo` | `plaid`) + `external_id`, unique per `(user_id, source, external_id)` — this is what makes re-imports idempotent. The migration for existing DBs is commented at the bottom of `schema.sql`.
 - `plaid_items` holds one row per linked bank: encrypted access token + `/transactions/sync` cursor.
 - `messages.evidence` (jsonb, nullable) holds the "Show your work" data of assistant replies. The migration is commented at the bottom of `schema.sql`; until it is applied, replies are saved without it and the backend logs a warning.
+- `transactions.fraud_score`, `fraud_reasons` (jsonb, set only on alerts), `fraud_review` (`confirmed` | `dismissed` | null), `fraud_reviewed_at`, and the `apply_fraud_scores(p_user_id, p_rows)` RPC (bulk save that skips reviewed rows). The migration is commented at the bottom of `schema.sql`; every transaction query reads these columns, so it must be applied before the backend runs. `is_suspicious` is the live flag: an open or confirmed alert.
 - `messages` is a separate table; a trigger bumps `conversations.updated_at` on insert. Delete cascades from conversations to messages.
 
 `src/models/*.js` map snake_case rows to a camelCase shape with `_id` (a holdover from the earlier MongoDB version). The frontend and the prompt builder depend on that shape (`_id`, `userId`, `isSuspicious`), so keep the mapping when adding queries. Note `retrieveContext.js` does its own mapping of RPC rows.
@@ -72,10 +75,18 @@ The embedding text format in `utils/ingestTransactions.js` determines retrieval 
 
 ## Transaction imports
 
-All sources go through `services/importTransactions.js` → `importTransactions(userId, source, normalized[])`: validate → flag suspicious (only rows whose source didn't set `isSuspicious`: >4× category median in the batch, or > ₹2,00,000) → upsert with `ignoreDuplicates` → batch-embed the newly inserted rows (`embedTexts`, chunks of 64). Embedding failures don't roll back the insert; the result carries `embedError`. Add new sources as adapters that produce the normalized shape `{externalId, amount, type, category, merchant, name, timestamp, isSuspicious?}`.
-- Demo: `services/demoData.js`, a seeded generator (personas `student` / `young_professional` / `family`). `POST /api/transactions/demo`, `DELETE /api/transactions?source=demo`.
+All sources go through `services/importTransactions.js` → `importTransactions(userId, source, normalized[])`: validate → upsert with `ignoreDuplicates` → score all the user's debits for fraud (`scoreUser`) → batch-embed the newly inserted rows (`embedTexts`, chunks of 64). Scoring and embedding failures don't roll back the insert; the result carries `fraudError` / `embedError`. Add new sources as adapters that produce the normalized shape `{externalId, amount, type, category, merchant, name, timestamp}`. Sources never set the fraud flag.
+- Demo: `services/demoData.js`, a seeded generator (personas `student` / `young_professional` / `family`). Its `isFraud` / `fraudType` labels are ground truth for `evalFraud.js` only and are not imported. `POST /api/transactions/demo`, `DELETE /api/transactions?source=demo`.
 - Plaid Sandbox: `services/plaid.js` + `routes/plaidRoutes.js`; frontend `components/transactions/AddDataMenu.tsx` uses `react-plaid-link`. Only `added` from `/transactions/sync` is applied (`modified` / `removed` are a TODO). USD amounts are multiplied by `USD_TO_INR`. Sandbox Link login: `user_transactions_dynamic`.
 - `buildEmbeddingText` in `utils/ingestTransactions.js` is shared by the script and the pipeline — keep it the single source of the embedding format.
+
+## Fraud detection
+
+`services/fraud/`: `features.js` (each debit against the user's earlier debits only; 0 always means normal) → `isolationForest.js` (fitted per user, seeded, so scores repeat) → `detector.js` (`detectFraud`, pure, shared by the app and the eval) → `scoreUser.js` (loads and saves). A reason's contribution is the fall in score when that feature is reset to 0, and a row is flagged only if at least one reason applies. Rows stored at exactly 00:00 UTC are treated as date-only (Plaid) and get no time, frequency, repeat or small-burst signal. Under `MIN_DEBITS` (50) nothing is scored.
+
+Confirmed rows are left out of the user's history; reviewed rows are never rescored. API: `routes/fraudRoutes.js` (`GET /api/fraud/alerts`, `PATCH /api/fraud/alerts/:id`, `POST /api/fraud/rescan`).
+
+Adding a signal: a feature in `features.js` (name in `FEATURES`, same order as `vector`) + an entry in `REASONS` in `detector.js` + the code in `frontend/types/transaction.ts`.
 
 ## Auth
 
@@ -83,13 +94,13 @@ All sources go through `services/importTransactions.js` → `importTransactions(
 - Frontend: NextAuth Credentials provider (`app/api/auth/[...nextauth]/route.ts`) calls the backend sign-in and stores the backend JWT as `session.accessToken`; user id is `session.user._id`. Pages call the backend directly with `fetch` + that bearer token.
 - Rate limits (`middleware/rateLimit.js`, in-memory, reset on restart): sign-in allows 5 failed attempts per email and 20 per IP per 15 min (successes don't count); sign-up allows 5 per IP per hour. Sign-in arrives via the NextAuth server, whose `authorize()` forwards the browser's `X-Forwarded-For` and turns a 429 into a thrown error so the sign-in page can show the backend message.
 - `frontend/proxy.ts` is the Next.js 16 middleware (renamed from `middleware.ts`) handling auth redirects; new protected routes must be added to its `matcher`.
-- `/api/chat`, `/api/transactions`, `/api/plaid`, `/api/voice` and `/api/conversations` use `protect`; the user id always comes from the verified token (`req.user.id`), never from the query or body.
+- `/api/chat`, `/api/transactions`, `/api/plaid`, `/api/voice`, `/api/fraud` and `/api/conversations` use `protect`; the user id always comes from the verified token (`req.user.id`), never from the query or body.
 
 ## Gotchas
 
 - `frontend/lib/api.ts` hardcodes `localhost:5000` and expects JSON from the SSE chat endpoint; it is stale — pages don't use it.
 - Currency: everything is INR (₹). Plaid USD amounts are converted on import via `USD_TO_INR`.
-- `fraud-detection` and `app-settings` appear in the `proxy.ts` matcher and README but have no pages yet.
+- `app-settings` appears in the `proxy.ts` matcher and README but has no page yet.
 - `src/config/db.js` `connectDB()` (called in `server.js`) only logs, a leftover from the MongoDB version; the real Supabase client is `src/config/supabase.js`.
 
 ## Context files

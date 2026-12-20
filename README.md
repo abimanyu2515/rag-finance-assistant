@@ -3,11 +3,12 @@
 A full-stack personal finance web app with an AI assistant that answers questions about **your own transactions**. You can type or speak in English, Hindi, Tamil, Telugu, Kannada or Malayalam.
 
 - **Accounts and data:** users sign up and sign in with the app's own **JWT auth**. Users, transactions, conversations, messages and vector embeddings all live in one **Supabase (Postgres + pgvector)** database.
-- **Getting transactions in:** load a seeded **demo dataset** (student, young professional or family persona) or connect a bank through **Plaid Sandbox**. Every import goes through one pipeline that validates rows, flags suspicious ones, removes duplicates and embeds each row.
+- **Getting transactions in:** load a seeded **demo dataset** (student, young professional or family persona) or connect a bank through **Plaid Sandbox**. Every import goes through one pipeline that validates rows, removes duplicates, scores payments for fraud and embeds each row.
 - **Embeddings:** every transaction is embedded into a **768-dimensional vector** with **nomic-embed-text** running locally on **Ollama**. The vector is stored on the transaction row itself (pgvector, HNSW index), so there is no separate vector database.
 - **The assistant (tools mode, default):** the LLM on **Groq** (default `qwen/qwen3.8-27b`) calls **read-only tools**: totals, spend by category, top merchants, monthly totals, period comparisons, transaction lists and semantic search. The tools run real SQL over your data, so amounts and date ranges come from Postgres instead of being guessed by the model. The answer streams token by token over **Server-Sent Events (SSE)**.
 - **RAG mode (baseline):** the original pipeline is still available with `CHAT_MODE=rag`, for comparison. It pastes a financial summary plus the top 8 semantic matches into the prompt.
 - **Voice (optional):** **Sarvam AI** transcribes speech, including Tamil + English mixed speech. The reply comes back in the language you spoke, with ₹ digits, and can be read aloud.
+- **Fraud detection:** an **Isolation Forest** finds payments that don't fit the user's own habits, explains each alert in plain words, and lets the user confirm or dismiss it.
 - **Frontend:** **Next.js 16**, **React 19**, **TypeScript**, **Tailwind CSS v4** and **shadcn/ui**. It has a live dashboard, a transactions page and the chat with conversation history. Light and dark themes are included.
 
 ---
@@ -203,15 +204,59 @@ flowchart LR
     Demo["Demo generator<br/>student / young_professional / family"] --> N
     Plaid["Plaid Sandbox<br/>/transactions/sync (USD → INR)"] --> N
     N["Normalized rows<br/>externalId, amount, type,<br/>category, merchant, timestamp"] --> V[Validate]
-    V --> F["Flag suspicious<br/>&gt;4× category median<br/>or &gt; ₹2,00,000"]
-    F --> U["Upsert, ignore duplicates<br/>unique (user_id, source, external_id)"]
-    U --> E["Embed new rows<br/>Ollama, batches of 64"]
+    V --> U["Upsert, ignore duplicates<br/>unique (user_id, source, external_id)"]
+    U --> F["Score all debits for fraud<br/>Isolation Forest + reasons"]
+    F --> E["Embed new rows<br/>Ollama, batches of 64"]
     E --> DB[("transactions.embedding")]
 ```
 
 - **Re-imports are safe:** a row that already exists is skipped.
+- **Scoring failures:** the inserted rows are kept, and the result reports `fraudError`. "Scan again" on the Fraud Detection page retries.
 - **Embedding failures:** the inserted rows are kept, and the result reports `embedError`.
 - **Backfill:** rows inserted by hand, or imported while Ollama was down, can be embedded later with `node src/scripts/ingest.js`. Rows without an embedding don't show up in semantic search.
+
+---
+
+## 🛡️ Explainable fraud detection
+
+Each debit is compared with the user's **own earlier spending**, scored by an **Isolation Forest** written from scratch in `backend-node/src/services/fraud/`, and explained in plain words:
+
+> 28× your usual Shopping spend · at 3 AM, when you rarely spend · new merchant
+
+| Signal | What it measures |
+|---|---|
+| Amount | How far above the category's usual amount, unless this merchant was already paid that much (so rent is not flagged) |
+| Time | How rarely the user spends at this hour (India time) |
+| New merchant | First paid less than a day ago |
+| Frequency | Payments within the last hour |
+| Repeat charge | Same merchant and amount within 10 minutes |
+| Small burst | Several small charges (among the user's smallest 20%) at one merchant within 30 minutes, the pattern of a stolen card being tested |
+
+- **The reasons come from the model:** each signal is set back to normal in turn, and the fall in the score is that signal's contribution. An alert always has at least one reason.
+- **Review:** on `/fraud-detection` the user reports an alert as fraud or marks it "This was me". Confirmed fraud no longer counts as normal behaviour in later scans.
+- **Learning period:** the first 20 debits are never flagged, and scoring starts at 50 debits.
+
+### Results
+
+On 150 generated accounts not used for tuning (2.6% of debits are fraud):
+
+| Detector | Precision | Recall | F1 |
+|---|---|---|---|
+| Old rule (over 4× the category median) | 37.6% | 36.4% | 0.370 |
+| Isolation Forest | 70.5% | 75.6% | 0.729 |
+
+Full tables, including each signal removed in turn: [`eval/fraud-results.md`](backend-node/eval/fraud-results.md). The forest ranks transactions almost exactly like scikit-learn's (Spearman 0.999).
+
+```bash
+cd backend-node
+npm test                                                         # unit tests
+node src/scripts/evalFraud.js                                    # demo data
+node src/scripts/evalFraud.js --sparkov eval/data/fraudTrain.csv # plus the Kaggle dataset below
+```
+
+For the second dataset, download [Credit Card Transactions Fraud Detection](https://www.kaggle.com/datasets/kartik2112/fraud-detection) into `backend-node/eval/data/` (not committed).
+
+**Limits:** the fraud in both datasets is simulated. The model finds *unusual* payments, so fraud that looks like normal spending is missed. About two thirds of tiny card-testing charges are caught; the first charge of a burst always looks harmless, because nothing before it is suspicious yet. Alerts appear after an import; payments are not blocked.
 
 ---
 
@@ -224,7 +269,10 @@ rag-finance-assistant/
 │
 ├── backend-node/
 │   ├── server.js                         # Express app, route registration
-│   ├── eval/questions.json               # Chat eval set (incl. Hindi/Tamil/Malayalam questions)
+│   ├── eval/
+│   │   ├── questions.json                # Chat eval set (incl. Hindi/Tamil/Malayalam questions)
+│   │   ├── fraud-results.md              # Fraud detector precision / recall (from evalFraud.js)
+│   │   └── compare_sklearn.py            # Checks our Isolation Forest against scikit-learn
 │   └── src/
 │       ├── config/
 │       │   ├── supabase.js               # Supabase client (service_role key)
@@ -240,16 +288,20 @@ rag-finance-assistant/
 │       │   ├── authRoutes.js · chatRoutes.js · conversationRoutes.js
 │       │   ├── transactionRoutes.js      # list, demo import, delete by source
 │       │   ├── plaidRoutes.js            # link token, exchange, sync, items
+│       │   ├── fraudRoutes.js            # alerts, review, rescan
 │       │   └── voiceRoutes.js            # config, transcribe, speak
 │       ├── services/
 │       │   ├── chatAgent.js              # runChat(): tools loop / rag baseline
 │       │   ├── importTransactions.js     # Shared import pipeline
 │       │   ├── demoData.js               # Seeded demo personas
+│       │   ├── fraud/                    # features, isolationForest, detector, scoreUser + unit tests
 │       │   ├── plaid.js                  # Plaid client, encrypted tokens, sync
 │       │   └── sarvam.js                 # Sarvam speech to text / text to speech
 │       ├── scripts/
 │       │   ├── ingest.js                 # Embedding backfill
-│       │   └── evalChat.js               # Runs eval/questions.json → eval/results.md
+│       │   ├── evalChat.js               # Runs eval/questions.json → eval/results.md
+│       │   ├── checkEvidence.js          # Checks "Show your work" figures against their transactions
+│       │   └── evalFraud.js              # Fraud detector evaluation → eval/fraud-results.md
 │       ├── supabase/schema.sql           # Tables, pgvector, RPCs, RLS (run in SQL editor)
 │       └── utils/
 │           ├── aiService.js              # Groq client, prompts, streamCompletion
@@ -267,20 +319,23 @@ rag-finance-assistant/
     │   │   ├── layout.tsx                # Sidebar shell
     │   │   ├── dashboard/                # Balance, spending, savings, fraud alerts (live)
     │   │   ├── transactions/             # Transaction table + Add data menu (live)
+    │   │   ├── fraud-detection/          # Review fraud alerts with their reasons
     │   │   └── ai-assistant/             # SSE chat, voice, read aloud
     │   └── api/auth/[...nextauth]/       # NextAuth Credentials → backend sign-in
     ├── components/
     │   ├── assistant/                    # ChatInput, MessageList, MessageBubble, MarkdownContent, TypingIndicator
     │   ├── dashboard/                    # Dashboard cards + RangeSelect
+    │   ├── fraud/AlertCard.tsx           # One alert: reasons, confirm / dismiss
     │   ├── transactions/AddDataMenu.tsx  # Demo data + Plaid Link
     │   ├── Sidebar.tsx · ChatHistory.tsx · PageShell.tsx · ThemeToggle.tsx
     │   └── ui/                           # shadcn/ui primitives
     ├── lib/
     │   ├── useTransactions.ts            # Shared transactions hook
+    │   ├── useFraudAlerts.ts             # Fraud alerts and the actions on them
     │   ├── dashboard.ts                  # INR formatters, range filters
     │   ├── voice.ts · useRecorder.ts     # Voice language picker, /api/voice calls, mic recorder
     │   └── api.ts                        # Stale, unused
-    └── types/                            # chat.ts, transaction.ts, global.d.ts
+    └── types/                            # chat.ts, transaction.ts, fraud.ts, global.d.ts
 ```
 
 ---
@@ -291,7 +346,7 @@ rag-finance-assistant/
 
 | Technology | Purpose |
 |---|---|
-| **Node.js** (v18+) + **Express 5** | API server (plain JS, ES modules) |
+| **Node.js** (v22+) + **Express 5** | API server (plain JS, ES modules) |
 | **@supabase/supabase-js** | Postgres + pgvector access |
 | **groq-sdk** | Chat LLM with streaming tool calls |
 | **axios** | Ollama embeddings API |
@@ -325,10 +380,10 @@ rag-finance-assistant/
 
 ## 📋 Prerequisites
 
-### 1. Node.js v18+
+### 1. Node.js v22+
 
 ```bash
-node --version    # v18.x or higher (native fetch / FormData are used)
+node --version    # v22.x or higher
 ```
 
 ### 2. Supabase project
@@ -337,10 +392,10 @@ node --version    # v18.x or higher (native fetch / FormData are used)
 2. In the **SQL Editor**, run `backend-node/src/supabase/schema.sql`. It creates:
    - the tables (`users`, `transactions`, `conversations`, `messages`, `plaid_items`)
    - the `vector` extension and the HNSW index
-   - the `match_transactions` and `transaction_stats` RPCs. Tools-mode chat fails without `transaction_stats`.
+   - the `match_transactions`, `transaction_stats` and `apply_fraud_scores` RPCs. Tools-mode chat fails without `transaction_stats`, and fraud scoring without `apply_fraud_scores`.
    - the RLS policies
 
-   If your database predates the `source` / `external_id` columns, run the migration commented at the bottom of the file.
+   If your database is older than a feature (`source` / `external_id`, `messages.evidence`, fraud detection), run its migration, commented at the bottom of the file. For fraud detection, also run section 7c, and do both **before** starting the backend.
 3. Under **Project Settings → API**, copy the Project URL into `SUPABASE_URL` and the **service_role** key into `SUPABASE_SERVICE_ROLE_KEY`.
 
 > **Use the service_role key, not the anon key.** The app uses its own JWT, not Supabase Auth, so `auth.uid()` is always NULL. With the anon key, RLS would silently return zero rows. Because RLS is bypassed, every backend query filters by `user_id` itself.
@@ -438,7 +493,7 @@ Then:
 
 1. **Sign up** at `/sign-up` and **sign in**.
 2. Open **Transactions → Add data**:
-   - **Load demo data:** 6 months of realistic INR transactions for a student, young professional or family persona, including a few deliberately suspicious ones.
+   - **Load demo data:** 6 months of realistic INR transactions for a student, young professional or family persona, including a few fraudulent ones for the detector to find.
    - **Connect bank:** Plaid Link in Sandbox mode. Log in with `user_transactions_dynamic` and any password.
 
    Imported rows are embedded right away.
@@ -448,7 +503,7 @@ Then:
 
 ## 🧪 Evaluating the chat
 
-There is no unit test suite. The chat eval runs `backend-node/eval/questions.json` against a user who has **young_professional** demo data. For each question it calls the tools directly to get the ground truth, then checks that the right numbers and names appear in the answer:
+The only unit tests cover the fraud detector (`npm test` in `backend-node`). The chat eval runs `backend-node/eval/questions.json` against a user who has **young_professional** demo data. For each question it calls the tools directly to get the ground truth, then checks that the right numbers and names appear in the answer:
 
 ```bash
 cd backend-node
@@ -493,6 +548,9 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 | `GET` | `/api/transactions` | JWT | Latest 100 transactions, newest first |
 | `POST` | `/api/transactions/demo` | JWT | Generate and import demo data `{ persona, months }` |
 | `DELETE` | `/api/transactions?source=demo\|plaid` | JWT | Remove one source's data (`plaid` also unlinks banks) |
+| `GET` | `/api/fraud/alerts?status=open\|confirmed\|dismissed` | JWT | Fraud alerts with reasons, counts per status, and learning state |
+| `PATCH` | `/api/fraud/alerts/:id` | JWT | Review an alert `{ review: "confirmed" \| "dismissed" \| null }` |
+| `POST` | `/api/fraud/rescan` | JWT | Score all debits again |
 | `GET` | `/api/plaid/items` | JWT | Linked sandbox banks |
 | `POST` | `/api/plaid/link-token` | JWT | Token for Plaid Link |
 | `POST` | `/api/plaid/exchange` | JWT | Exchange the public token, store the item, import |
@@ -519,7 +577,7 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 - **Plaid sync** only applies `added` transactions. `modified` and `removed` are still a TODO.
 - **The Transactions page and dashboard** load the latest 100 transactions. The assistant's tools see the full history.
 - **Voice quality** depends on Sarvam. Malayalam and Kannada are the least tested, and recordings are capped at 30 seconds.
-- **Missing pages:** `fraud-detection` and `app-settings` are listed in the route matcher but have no pages yet.
+- **Missing pages:** `app-settings` is listed in the route matcher but has no page yet.
 - **No role-based access** or admin panel.
 
 ---

@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { LayoutDashboard, Receipt, MessageSquare, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { LayoutDashboard, Receipt, MessageSquare, Shield, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useSidebar } from '@/contexts/SidebarContext';
 import ChatHistory from './ChatHistory';
 import { Conversation } from '@/types/chat';
@@ -30,7 +30,7 @@ const Sidebar = () => {
   const navItems: NavItem[] = [
     { name: 'Dashboard', icon: <LayoutDashboard size={20} />, href: '/dashboard' },
     { name: 'Transactions', icon: <Receipt size={20} />, href: '/transactions' },
-    // { name: 'Fraud Detection', icon: <Shield size={20} />, href: '/fraud-detection' },
+    { name: 'Fraud Detection', icon: <Shield size={20} />, href: '/fraud-detection' },
     { name: 'AI Assistant', icon: <MessageSquare size={20} />, href: '/ai-assistant' },
   ];
 
