@@ -183,11 +183,11 @@ const AddDataMenu = ({ onChange }: { onChange: () => void }) => {
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={!accessToken || !!busy}
-          className='flex items-center gap-2 bg-brand hover:bg-brand-hover text-white rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-default'
+          className='flex items-center gap-2 bg-action hover:bg-action-hover text-on-action rounded-lg h-10 px-3 sm:px-4 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-default'
         >
           {busy ? <Loader2 size={16} className='animate-spin' /> : <Plus size={16} />}
           Add data
-          <ChevronDown size={16} />
+          <ChevronDown size={16} className='max-sm:hidden' />
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end' className='min-w-64 bg-panel border-line text-ink'>
           <DropdownMenuSub>

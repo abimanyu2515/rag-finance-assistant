@@ -212,9 +212,19 @@ export const countFraudAlerts = async (userId) => {
   return Object.fromEntries(counts);
 };
 
-/** Saves the user's verdict. Returns the updated alert, or null if it isn't one of theirs. */
-export const reviewFraudAlert = async (userId, id, review) => {
-  const { data, error } = await supabase
+export const findTransactionById = async (userId, id) => {
+  const { data, error } = await supabase.from("transactions").select(COLUMNS).eq("user_id", userId).eq("id", id).maybeSingle();
+  if (error) throw error;
+  return fromRow(data);
+};
+
+/**
+ * Saves the user's verdict. Returns the updated alert, or null if it isn't one
+ * of theirs. With onlyOpen, an alert that was reviewed in the meantime is left
+ * alone and null comes back (used by chat approvals, services/actions/).
+ */
+export const reviewFraudAlert = async (userId, id, review, { onlyOpen = false } = {}) => {
+  let q = supabase
     .from("transactions")
     .update({
       fraud_review: review,
@@ -223,9 +233,9 @@ export const reviewFraudAlert = async (userId, id, review) => {
     })
     .eq("user_id", userId)
     .eq("id", id)
-    .not("fraud_reasons", "is", null)
-    .select(COLUMNS)
-    .maybeSingle();
+    .not("fraud_reasons", "is", null);
+  if (onlyOpen) q = q.is("fraud_review", null);
+  const { data, error } = await q.select(COLUMNS).maybeSingle();
 
   if (error) throw error;
   return data && fromRow(data);

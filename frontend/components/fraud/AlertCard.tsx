@@ -57,9 +57,9 @@ const AlertCard = ({ alert, busy, onReview }: Props) => {
         {reasons.map(r => (
           <li key={r.code} className='grid grid-cols-[1fr_5rem] sm:grid-cols-[1fr_10rem] items-center gap-3 text-sm'>
             <span className='text-ink-2 first-letter:uppercase'>{r.text}</span>
-            <span className='h-1.5 rounded-full bg-line overflow-hidden' aria-hidden='true'>
+            <span className='h-1.5 rounded-sm bg-track overflow-hidden' aria-hidden='true'>
               <span
-                className='block h-full rounded-full bg-neg'
+                className='block h-full rounded-sm hatch bg-neg'
                 style={{ width: `${Math.max(4, (r.contribution / strongest) * 100)}%` }}
               />
             </span>

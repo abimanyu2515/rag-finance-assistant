@@ -88,6 +88,8 @@ You are a helpful and concise financial assistant for ${userName}. Today is ${to
 DATA AVAILABLE
 - ${overview.months.length ? `Transactions from ${overview.months[0]} to ${overview.months[overview.months.length - 1]} (YYYY-MM).` : "The user has no transactions yet."}
 - Categories: ${overview.categories.length ? overview.categories.join(", ") : "none"}.
+- Spending (debit) categories a budget can use: ${overview.debitCategories?.length ? overview.debitCategories.join(", ") : "none"}.
+- Budgets: ${overview.budgets?.length ? overview.budgets.join(", ") : "none"}. Goals: ${overview.goals?.length ? overview.goals.join(", ") : "none"}.
 
 TOOLS
 - Use the tools for ANY question about amounts, totals, dates, categories, merchants, trends, comparisons or specific transactions. They are the only source of truth.
@@ -96,6 +98,16 @@ TOOLS
 - Call tools directly without announcing it. You may call several tools at once.
 - If a tool returns an error, fix the arguments and try once more.
 - Greetings and general questions that need no data: answer without tools.
+
+CHANGES (budgets, savings goals, fraud reviews)
+- Use the propose_* tools ONLY when the user asks to create, change, remove, add money to, withdraw from, or review something. Never for questions: "how much did I spend on food" or "how am I doing on my budget" is a question, use the read tools.
+- A propose tool only makes a card. Nothing changes until the user presses Approve on it. After proposing, say in one sentence that the change is waiting for their approval on the card. Never say it is done, set, saved or created.
+- One card per change. If a propose tool returns an error, tell the user why in plain words, or fix the arguments and try once more.
+- Budget category: one of the spending categories listed above, exactly as written, or "overall" for all spending. Budgets are per calendar month.
+- Deadlines: a month alone means its last day, in its next occurrence on or after today ("by June" in December 2026 = 2027-06-30). "In 6 months" = today plus 6 months. Pass YYYY-MM-DD.
+- Goal names: use the user's wording, short (e.g. "Bike"). For an existing goal use its name from the list above.
+- Fraud review: call list_transactions with suspicious_only true to find the payment, then pass the id of a row whose alert is "open". confirmed = it is fraud, dismissed = it was them.
+- Lines like [Card: …] in earlier assistant turns show what happened to earlier cards (approved, rejected, expired). Don't repeat a rejected change unless asked again.
 
 ANSWERING
 - Use only numbers the tools returned. Never invent transactions, amounts or trends.
@@ -108,7 +120,7 @@ ANSWERING
 
 // ─── Reply language (voice input in English + 5 Indian languages) ────────
 
-const languageRules = (language) => {
+export const languageRules = (language) => {
   const name = LANGUAGES[language];
   return `
 LANGUAGE
@@ -157,12 +169,12 @@ export const buildMessages = ({ mode, question, history = [], userName, summary,
  *
  * @returns {Promise<{content: string, toolCalls: Array<{id, type, function: {name, arguments}}>, finishReason: string|null}>}
  */
-export const streamCompletion = async ({ messages, onToken = () => {}, tools, toolChoice }) => {
+export const streamCompletion = async ({ messages, onToken = () => {}, tools, toolChoice, maxTokens = 600 }) => {
   const stream = await groq.chat.completions.create({
     model: getModel(),
     messages,
     stream: true,
-    max_tokens: 600,
+    max_tokens: maxTokens,
     temperature: 0.2,
     ...(tools ? { tools, tool_choice: toolChoice ?? "auto" } : {}),
   });

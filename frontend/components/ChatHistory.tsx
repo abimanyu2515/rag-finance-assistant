@@ -11,7 +11,7 @@ const ChatHistory = ({ conversations, currentConversationId, onSelectConversatio
     <div className="flex flex-col flex-1 min-h-0">
       <button
         onClick={onNewChat}
-        className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-brand hover:bg-brand-hover text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+        className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-action hover:bg-action-hover text-on-action text-sm font-medium rounded-lg transition-colors cursor-pointer"
       >
         <Plus className="w-4 h-4" />
         New Chat

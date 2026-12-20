@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Search } from 'lucide-react'
 import PageShell from '@/components/PageShell'
 import DashboardCard from '@/components/dashboard/DashboardCard'
@@ -19,11 +20,11 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'suspicious', label: 'Suspicious' },
 ]
 
-const Transactions = () => {
+const TransactionsView = ({ initialQuery }: { initialQuery: string }) => {
   const { transactions, loading, refetch } = useTransactions()
   const [range, setRange] = useState<RangeKey>('all')
   const [filter, setFilter] = useState<Filter>('all')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
 
   const { filtered: inRange, rangeLabel } = useMemo(() => applyRange(transactions, range), [transactions, range])
 
@@ -61,9 +62,9 @@ const Transactions = () => {
 
       <div className='grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-6 mb-6'>
         {summary.map(s => (
-          <div key={s.label} className='min-w-0 bg-panel border border-line-soft rounded-2xl px-4 py-4 sm:px-6 sm:py-5'>
+          <div key={s.label} className='min-w-0 bg-panel border border-line-soft rounded-xl px-4 py-4 sm:px-6 sm:py-5'>
             <p className='text-xs text-ink-muted font-medium'>{s.label}</p>
-            <p className={`text-lg sm:text-2xl mt-2 truncate ${s.tone}`} title={s.value}>{s.value}</p>
+            <p className={`text-lg sm:text-2xl font-semibold mt-2 truncate ${s.tone}`} title={s.value}>{s.value}</p>
           </div>
         ))}
       </div>
@@ -76,7 +77,7 @@ const Transactions = () => {
                 key={f.key}
                 onClick={() => setFilter(f.key)}
                 className={`text-xs rounded-md px-3 py-1.5 transition-colors cursor-pointer ${
-                  filter === f.key ? 'bg-brand text-white' : 'bg-control text-ink-2 hover:bg-control-hover'
+                  filter === f.key ? 'bg-action text-on-action' : 'bg-control text-ink-2 hover:bg-control-hover'
                 }`}
               >
                 {f.label}
@@ -110,5 +111,17 @@ const Transactions = () => {
     </PageShell>
   )
 }
+
+// The header search opens this page with ?q=; a new search remounts the view with it
+const WithQuery = () => {
+  const q = useSearchParams().get('q') ?? ''
+  return <TransactionsView key={q} initialQuery={q} />
+}
+
+const Transactions = () => (
+  <Suspense>
+    <WithQuery />
+  </Suspense>
+)
 
 export default Transactions

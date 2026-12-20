@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { findUserByEmail } from "../models/User.js";
 import { runChat } from "../services/chatAgent.js";
 import { executeTool } from "../utils/financeTools.js";
+import { createTurnProposals, memoryProposalStore } from "../services/actions/ledger.js";
+import { supabase } from "../config/supabase.js";
 import { dateTokens, resolve } from "./evalDates.js";
 
 /**
@@ -22,6 +24,13 @@ import { dateTokens, resolve } from "./evalDates.js";
  * `expect` block are left for manual grading. Questions whose ground truth
  * is missing (wrong data loaded, failed lookup) are "invalid": not asked,
  * not scored, but counted in the report.
+ *
+ * Action questions (expect.action = { type, params }) have no ground truth
+ * tool: they pass when a card of that type with those params was proposed
+ * (numbers ±0.5%, text as a case insensitive part, null exact). Proposals go
+ * to an in memory store, so nothing is written. Every other question counts
+ * as a read question (or expect.noAction: true), where any card is a false
+ * card. Budgets, goals and contributions are counted before and after.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -98,17 +107,51 @@ const grade = (answer, truth, expect) => {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ─── Actions ────────────────────────────────────────────────────────────
+
+const matchesParam = (actual, expected) => {
+  if (expected === null) return actual === null || actual === undefined;
+  if (typeof expected === "number") return typeof actual === "number" && Math.abs(actual - expected) <= Math.abs(expected) * 0.005;
+  return actual != null && String(actual).toLowerCase().includes(String(expected).toLowerCase());
+};
+
+const gradeAction = (cards, expected) => {
+  const hit = cards.find((c) => c.type === expected.type &&
+    Object.entries(expected.params ?? {}).every(([k, v]) => matchesParam(c.params[k], v)));
+  if (hit) return { verdict: "pass", missing: [] };
+  const got = cards.map((c) => `${c.type} ${JSON.stringify(c.params)}`).join("; ") || "no card";
+  return { verdict: "fail", missing: [`expected ${expected.type} ${JSON.stringify(expected.params)}, got ${got}`] };
+};
+
+const isActionQuestion = (q) => Boolean(q.expect?.action);
+
+// Rows in the tables only approved cards and the page change. null = table missing.
+const countChangeable = async (userId) => {
+  const counts = {};
+  for (const table of ["budgets", "goals", "goal_contributions"]) {
+    const { count, error } = await supabase.from(table).select("id", { count: "exact" }).eq("user_id", userId).limit(1);
+    counts[table] = error ? null : count;
+  }
+  return counts;
+};
+
 const ask = async (userId, question, mode, language) => {
   for (let attempt = 0; attempt < 2; attempt++) {
+    const store = memoryProposalStore();
+    const turn = createTurnProposals(store);
     try {
-      return await runChat({ userId, message: question, history: [], mode, language });
+      const out = await runChat({
+        userId, message: question, history: [], mode, language,
+        proposeAction: ({ type, rawArgs }) => turn.propose(userId, type, rawArgs),
+      });
+      return { ...out, cards: store.rows.map(({ type, params }) => ({ type, params })) };
     } catch (err) {
       if (err?.status === 429 && attempt === 0) {
         console.log("  rate limited, waiting 20s…");
         await sleep(20000);
         continue;
       }
-      return { reply: "", toolCalls: [], error: err.message ?? String(err) };
+      return { reply: "", toolCalls: [], cards: [], error: err.message ?? String(err) };
     }
   }
 };
@@ -123,8 +166,27 @@ const main = async () => {
   const { questions } = JSON.parse(fs.readFileSync(path.join(EVAL_DIR, "questions.json"), "utf8"));
   const selected = only ? questions.filter((q) => only.includes(q.id)) : questions;
 
+  const before = await countChangeable(user.id);
   const rows = [];
   for (const q of selected) {
+    if (isActionQuestion(q)) {
+      const expected = {
+        type: q.expect.action.type,
+        params: Object.fromEntries(Object.entries(q.expect.action.params ?? {}).map(([k, v]) => [k, resolve(v, tokens)])),
+      };
+      const row = { q, args: expected, truth: null, results: {} };
+      rows.push(row);
+      for (const mode of modes) {
+        process.stdout.write(`Q${q.id} [${mode}] ${q.question} … `);
+        const out = await ask(user.id, q.question, mode, q.language);
+        const g = out.error ? { verdict: "error", missing: [out.error] } : gradeAction(out.cards, expected);
+        row.results[mode] = { ...out, ...g };
+        console.log(g.verdict);
+        await sleep(PAUSE_MS);
+      }
+      continue;
+    }
+
     const args = Object.fromEntries(Object.entries(q.truth.args).map(([k, v]) => [k, resolve(v, tokens)]));
     let truth = await executeTool(q.truth.tool, args, user.id);
     if (truth.error) {
@@ -137,7 +199,7 @@ const main = async () => {
     const noTruth = truth.error ? [truth.error] : missingTruth(truth, q.expect);
     if (noTruth.length) {
       const missing = noTruth.map((p) => `no ground truth: ${p}`);
-      for (const mode of modes) row.results[mode] = { reply: "", toolCalls: [], verdict: "invalid", missing };
+      for (const mode of modes) row.results[mode] = { reply: "", toolCalls: [], cards: [], verdict: "invalid", missing };
       console.log(`Q${q.id} ${q.question} … invalid (${missing.join("; ")})`);
       continue;
     }
@@ -153,9 +215,11 @@ const main = async () => {
     }
   }
 
+  const after = await countChangeable(user.id);
+
   // ─── Report ───
   const score = (mode) => {
-    const graded = rows.filter((r) => r.q.expect && ["pass", "fail", "error"].includes(r.results[mode]?.verdict));
+    const graded = rows.filter((r) => !isActionQuestion(r.q) && r.q.expect && ["pass", "fail", "error"].includes(r.results[mode]?.verdict));
     const passed = graded.filter((r) => r.results[mode].verdict === "pass").length;
     return { passed, graded: graded.length, pct: graded.length ? Math.round((passed / graded.length) * 100) : 0 };
   };
@@ -174,6 +238,29 @@ const main = async () => {
     lines.push(`| ${mode} | ${s.passed} | ${s.graded} | ${s.pct}% |`);
   }
 
+  // Actions: right card proposed, and no card on read questions
+  const actionScore = (mode) => {
+    const asked = rows.filter((r) => isActionQuestion(r.q));
+    const passed = asked.filter((r) => r.results[mode]?.verdict === "pass").length;
+    return { passed, asked: asked.length };
+  };
+  const falseCards = (mode) => {
+    const reads = rows.filter((r) => !isActionQuestion(r.q) && r.results[mode] && r.results[mode].verdict !== "invalid");
+    const withCard = reads.filter((r) => r.results[mode].cards?.length);
+    return { withCard: withCard.length, reads: reads.length, ids: withCard.map((r) => r.q.id) };
+  };
+  const unchanged = Object.keys(before).every((t) => before[t] === after[t]);
+  const countText = (c) => Object.entries(c).map(([t, n]) => `${t} ${n ?? "n/a (table missing)"}`).join(", ");
+
+  lines.push("", `## Actions`, "", `| Mode | Right card proposed | Read questions with a card (false cards) |`, `|---|---|---|`);
+  for (const mode of modes) {
+    const a = actionScore(mode);
+    const f = falseCards(mode);
+    lines.push(`| ${mode} | ${a.passed}/${a.asked} | ${f.withCard}/${f.reads}${f.ids.length ? ` (Q${f.ids.join(", Q")})` : ""} |`);
+  }
+  lines.push("", `- Budgets, goals and contributions ${unchanged ? "did not change" : "CHANGED"} during the run. Before: ${countText(before)}. After: ${countText(after)}.`);
+  lines.push(`- Cards went to an in memory store; nothing was approved or written. Rag mode has no tools, so it should propose nothing.`);
+
   lines.push("", `## By question`, "", `| # | Kind | Question | ${modes.join(" | ")} | Tools used (tools mode) |`, `|---|---|---|${modes.map(() => "---").join("|")}|---|`);
   for (const r of rows) {
     const used = r.results.tools?.toolCalls?.map((t) => t.name).join(", ") || "";
@@ -183,12 +270,17 @@ const main = async () => {
   lines.push("", `## Details`);
   for (const r of rows) {
     lines.push("", `### Q${r.q.id}. ${r.q.question}`, "");
-    lines.push(`Ground truth: \`${r.q.truth.tool}(${JSON.stringify(r.args)})\``, "");
-    lines.push("```json", JSON.stringify(r.truth, null, 2).slice(0, 1500), "```");
+    if (r.truth) {
+      lines.push(`Ground truth: \`${r.q.truth.tool}(${JSON.stringify(r.args)})\``, "");
+      lines.push("```json", JSON.stringify(r.truth, null, 2).slice(0, 1500), "```");
+    } else {
+      lines.push(`Expected card: \`${r.args.type} ${JSON.stringify(r.args.params)}\``);
+    }
     for (const m of modes) {
       const res = r.results[m];
       lines.push("", `**${m}**: ${res.verdict}${res.missing.length ? ` (missing: ${res.missing.join("; ")})` : ""}`, "");
       if (res.toolCalls?.length) lines.push(`Tool calls: ${res.toolCalls.map((t) => `\`${t.name}(${t.args})\``).join(", ")}`, "");
+      if (res.cards?.length) lines.push(`Cards: ${res.cards.map((c) => `\`${c.type} ${JSON.stringify(c.params)}\``).join(", ")}`, "");
       lines.push(...(res.reply || "(no answer)").split("\n").map((l) => `> ${l}`));
     }
   }
@@ -199,6 +291,13 @@ const main = async () => {
     const s = score(mode);
     console.log(`${mode}: ${s.passed}/${s.graded} (${s.pct}%)`);
   }
+  for (const mode of modes) {
+    const a = actionScore(mode);
+    const f = falseCards(mode);
+    console.log(`${mode} actions: ${a.passed}/${a.asked} right card · false cards on read questions: ${f.withCard}/${f.reads}`);
+  }
+  console.log(`Budgets, goals and contributions ${unchanged ? "unchanged" : "CHANGED"} (${countText(after)})`);
+  if (!unchanged) process.exitCode = 1;
   if (invalid) console.log(`${invalid} invalid question(s) left out. Does this user have only young_professional demo data?`);
   console.log(`Wrote ${path.join(EVAL_DIR, "results.md")}`);
 };

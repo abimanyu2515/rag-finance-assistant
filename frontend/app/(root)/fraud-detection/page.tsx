@@ -88,7 +88,7 @@ const FraudDetection = () => {
         <button
           onClick={scan}
           disabled={scanning || !summary}
-          className='flex items-center gap-2 bg-brand hover:bg-brand-hover text-white rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-default'
+          className='flex items-center gap-2 bg-action hover:bg-action-hover text-on-action rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-default'
         >
           {scanning ? <Loader2 size={16} className='animate-spin' /> : <RefreshCw size={16} />}
           Scan again
@@ -103,7 +103,7 @@ const FraudDetection = () => {
               onClick={() => setTab(t.key)}
               aria-pressed={tab === t.key}
               className={`text-xs rounded-md px-3 py-1.5 transition-colors cursor-pointer ${
-                tab === t.key ? 'bg-brand text-white' : 'bg-control text-ink-2 hover:bg-control-hover'
+                tab === t.key ? 'bg-action text-on-action' : 'bg-control text-ink-2 hover:bg-control-hover'
               }`}
             >
               {t.label}{summary && ` (${summary.counts[t.key]})`}

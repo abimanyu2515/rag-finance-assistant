@@ -7,7 +7,49 @@ export interface Message {
     language?: string;
     /** "Show your work" data; null/undefined = not recorded (older messages, rag mode) */
     evidence?: Evidence | null;
+    /** Approval cards the assistant proposed in this reply, oldest first */
+    actions?: AgentAction[];
 }
+
+/** A message as GET /api/conversations/:id returns it */
+export interface ApiMessage {
+    _id: string;
+    role: 'user' | 'assistant';
+    content: string;
+    created_at: string;
+    evidence?: Evidence | null;
+    actions?: AgentAction[];
+}
+
+// ─── Approval cards (backend services/actions/) ─────────────────────────
+
+export type ActionStatus = 'pending' | 'executed' | 'failed' | 'rejected' | 'expired';
+
+type ActionBase = {
+    _id: string;
+    status: ActionStatus;
+    /** executed: { outcome }, failed and expired: { reason } */
+    result?: { outcome?: string; reason?: string } | null;
+    createdAt: string;
+    expiresAt: string | null;
+};
+
+export type GoalChange = {
+    field: 'name' | 'target_amount' | 'deadline';
+    before: string | number;
+    after: string | number;
+};
+
+/** The preview is built by the server (catalogue.js), never by the model */
+export type AgentAction = ActionBase & (
+    | { type: 'budget_set'; preview: { category: string | null; label: string; current: number | null; amount: number; spent: number; month: string } }
+    | { type: 'budget_delete'; preview: { category: string | null; label: string; amount: number } }
+    | { type: 'goal_create'; preview: { name: string; targetAmount: number; deadline: string; monthsLeft: number; neededPerMonth: number | null } }
+    | { type: 'goal_update'; preview: { name: string; changes: GoalChange[] } }
+    | { type: 'goal_delete'; preview: { name: string; saved: number; targetAmount: number } }
+    | { type: 'goal_contribute'; preview: { name: string; amount: number; savedBefore: number; savedAfter: number; targetAmount: number } }
+    | { type: 'fraud_review'; preview: { review: 'confirmed' | 'dismissed'; date: string; merchant: string; amount: number; reasons: string[] } }
+);
 
 /** One number in an answer's evidence and how to load the transactions behind it */
 export interface EvidenceFigure {
@@ -60,7 +102,7 @@ export interface ConversationDetail {
     _id: string;
     userId: string;
     title: string;
-    messages: Message[];
+    messages: ApiMessage[];
     createdAt: Date;
     updatedAt: Date;
 }

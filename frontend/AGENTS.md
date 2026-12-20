@@ -10,10 +10,10 @@ Next.js 16 App Router client for the finance app: sign in, dashboard, transactio
 |---|---|
 | `app/(auth)/` | Sign in and sign up pages (public routes) |
 | `app/(root)/layout.tsx` | Signed in shell: `SidebarProvider` + `Sidebar` around every protected page |
-| `components/PageShell.tsx` | Page frame (fixed header, sidebar offset). Wrap every `(root)` page in it; `fixed` fills the viewport (used by the chat) |
+| `components/PageShell.tsx` | Page frame (fixed header, sidebar offset). Wrap every `(root)` page in it; `fixed` fills the viewport (used by the chat), `hideTitle` keeps the title for screen readers (dashboard). The header search opens `/transactions?q=` |
 | `components/Sidebar.tsx` | Nav items (defined inline here, not in `constants/`) |
 | `lib/useTransactions.ts` | Shared hook: fetches `/api/transactions` (latest 100, newest first) with `refetch`; used by dashboard and transactions pages |
-| `lib/dashboard.ts` | INR formatters (`fmt`, `fmtCompact`), date formatters, range filtering (`applyRange`) |
+| `lib/dashboard.ts` | INR formatters (`fmt`, `fmtCompact`), date formatters, range filtering and previous-period totals (`applyRange`), `totals`, `spendByCategory` |
 | `app/(root)/ai-assistant/page.tsx` | SSE chat consumer (event order contract in root `## Chat / RAG flow`); shows `{status}` tool labels in `TypingIndicator` until the first token |
 | `components/assistant/ShowWork.tsx` | "Show your work" panel under assistant answers: lookups, date ranges, and transactions loaded on open (see root `## Chat / RAG flow`) |
 | `app/(root)/fraud-detection/page.tsx` | Fraud alerts: review, undo, rescan. Data and actions in `lib/useFraudAlerts.ts`, one alert in `components/fraud/AlertCard.tsx` |
@@ -25,7 +25,7 @@ Next.js 16 App Router client for the finance app: sign in, dashboard, transactio
 
 - Import with the `@/` alias (maps to the `frontend/` root).
 - shadcn/ui (`new-york`, zinc, lucide icons) lives in `components/ui/`; add primitives with `npx shadcn add <name>`, don't hand edit them. Feature components go in a folder per feature (`components/dashboard/`, `components/assistant/`, `components/transactions/`).
-- Style with the app palette tokens (`bg-surface`, `bg-chrome`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand`, ...) instead of raw colors. They switch with the `.dark` class on `<html>` (toggled by `ThemeToggle`, no `next-themes`), so `dark:` variants are rarely needed.
+- Style with the app palette tokens (`bg-surface`, `bg-chrome`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand`, ...) instead of raw colors. They switch with the `.dark` class on `<html>` (toggled by `ThemeToggle`, no `next-themes`), so `dark:` variants are rarely needed. Primary buttons are `bg-action text-on-action` (black in light, white in dark). `bg-brand` (green) is for fills only, with `text-on-brand` on top; green text is `text-brand-ink`. Progress bars are a `bg-track` track with a `hatch` fill.
 - Format money with `fmt` / `fmtCompact` from `lib/dashboard.ts` (INR, `en-IN` grouping).
 - Toasts use `sonner` (`toast(...)`); the `Toaster` is mounted in `app/Provider.tsx`.
 - Shared app types live in `types/` (`transaction.ts`, `chat.ts`); `types/global.d.ts` declares a few ambient types (`NavItem`, `FormInputProps`).

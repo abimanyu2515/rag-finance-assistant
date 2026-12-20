@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { Sparkles } from 'lucide-react'
 import MessageBubble, { type SpeakState } from './MessageBubble'
-import type { Message } from '@/types/chat'
+import type { AgentAction, Message } from '@/types/chat'
 import TypingIndicator from './TypingIndicator'
 
 const SUGGESTIONS = [
@@ -22,9 +22,12 @@ type Props = MessageListProps & {
   speaking?: { id: string; state: SpeakState } | null
   /** For loading the transactions in "Show your work" */
   accessToken?: string
+  onApprove?: (action: AgentAction) => void
+  onReject?: (action: AgentAction) => void
+  busyActionIds?: ReadonlySet<string>
 }
 
-const MessageList = ({ messages, isLoading = false, initial, status, onSuggestion, onSpeak, speaking, accessToken }: Props) => {
+const MessageList = ({ messages, isLoading = false, initial, status, onSuggestion, onSpeak, speaking, accessToken, onApprove, onReject, busyActionIds }: Props) => {
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () => {
@@ -38,7 +41,9 @@ const MessageList = ({ messages, isLoading = false, initial, status, onSuggestio
   // The assistant bubble is added empty before the first token arrives; show the indicator instead of it
   const lastMessage = messages[messages.length - 1]
   const awaitingFirstToken = isLoading && lastMessage?.role === 'assistant' && !lastMessage.content
-  const visibleMessages = awaitingFirstToken ? messages.slice(0, -1) : messages
+  // A reply that so far holds only cards stays visible, with the indicator below it
+  const hideLast = awaitingFirstToken && !lastMessage.actions?.length
+  const visibleMessages = hideLast ? messages.slice(0, -1) : messages
 
   return (
     <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -79,6 +84,10 @@ const MessageList = ({ messages, isLoading = false, initial, status, onSuggestio
                   onSpeak={streaming ? undefined : onSpeak}
                   speakState={speaking && speaking.id === message.id ? speaking.state : undefined}
                   accessToken={streaming ? undefined : accessToken}
+                  onApprove={onApprove}
+                  onReject={onReject}
+                  busyActionIds={busyActionIds}
+                  actionsDisabled={streaming}
                 />
               )
             })}

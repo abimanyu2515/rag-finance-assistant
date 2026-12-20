@@ -2,13 +2,18 @@
 
 import PageShell from '@/components/PageShell'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConversationDetail, Message } from '@/types/chat'
+import { AgentAction, ConversationDetail, Evidence, Message } from '@/types/chat'
 import MessageList from '@/components/assistant/MessageList'
 import ChatInput from '@/components/assistant/ChatInput'
 import { useSession } from 'next-auth/react'
 import { toast } from 'sonner'
 import type { SpeakState } from '@/components/assistant/MessageBubble'
 import { fetchVoiceEnabled, speakText, useVoiceLanguage } from '@/lib/voice'
+import { readSSE } from '@/lib/sse'
+
+// Insert a card, or replace the one with the same _id (a merged proposal is sent again)
+const upsertAction = (list: AgentAction[] = [], action: AgentAction) =>
+  list.some(a => a._id === action._id) ? list.map(a => (a._id === action._id ? action : a)) : [...list, action]
 
 const API_BASE_URL = `${process.env.NEXT_PUBLIC_BACKEND_URL}/api`
 
@@ -80,12 +85,13 @@ const Chatbot = () => {
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
 
       const conversation: ConversationDetail = await response.json();
-      const loadedMessages = conversation.messages.map((message, index) => ({
-        id: `${conversation._id}-${index}`,
+      const loadedMessages: Message[] = conversation.messages.map((message, index) => ({
+        id: message._id ?? `${conversation._id}-${index}`,
         role: message.role,
         content: message.content,
         created_at: new Date(message.created_at),
         evidence: message.evidence,
+        actions: message.actions ?? [],
       }));
 
       setMessages(loadedMessages);
@@ -98,7 +104,86 @@ const Chatbot = () => {
 
   // Remove the assistant placeholder bubble if nothing was streamed into it
   const dropIfEmpty = (id: string) =>
-    setMessages(prev => prev.filter(msg => msg.id !== id || msg.content.trim() !== ''))
+    setMessages(prev => prev.filter(msg => msg.id !== id || msg.content.trim() !== '' || !!msg.actions?.length))
+
+  // ───── Approval cards ─────
+  const [busyActionIds, setBusyActionIds] = useState<ReadonlySet<string>>(new Set())
+  const setBusy = (id: string, busy: boolean) =>
+    setBusyActionIds(prev => {
+      const next = new Set(prev)
+      if (busy) next.add(id)
+      else next.delete(id)
+      return next
+    })
+
+  // A card's new state, wherever it is shown
+  const replaceAction = (action: AgentAction) =>
+    setMessages(prev => prev.map(msg =>
+      msg.actions?.some(a => a._id === action._id) ? { ...msg, actions: upsertAction(msg.actions, action) } : msg
+    ))
+
+  // 404 / 409 / 410 come back as JSON with the card's current state
+  const decisionFailed = async (response: Response) => {
+    const data = await response.json().catch(() => ({}))
+    if (data.action) replaceAction(data.action as AgentAction)
+    toast.error(data.error ?? `Request failed (${response.status})`)
+  }
+
+  const handleApprove = async (action: AgentAction) => {
+    if (!ACCESS_TOKEN || busyActionIds.has(action._id)) return
+    setBusy(action._id, true)
+    setLoading(true)
+    let followUpId: string | null = null
+    try {
+      const response = await fetch(`${API_BASE_URL}/actions/${action._id}/approve`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+      })
+      if (!response.ok || !response.body) return await decisionFailed(response)
+
+      // {action} (Done or Failed) → {token}* follow up → {done} → {saved}
+      await readSSE(response, event => {
+        if (event.action) replaceAction(event.action as AgentAction)
+        if (typeof event.token === 'string') {
+          const token = event.token
+          if (!followUpId) {
+            const id = `${Date.now()}-follow-up`
+            followUpId = id
+            setMessages(prev => [...prev, { id, role: 'assistant', content: token, created_at: new Date() }])
+          } else {
+            const id = followUpId
+            setMessages(prev => prev.map(msg => msg.id === id ? { ...msg, content: msg.content + token } : msg))
+          }
+        }
+        if (event.saved) window.dispatchEvent(new CustomEvent('ai-chat:refresh-conversations'))
+        if (event.error) toast.error('Something went wrong', { description: String(event.error) })
+      })
+    } catch (e) {
+      console.error('Error approving:', e)
+      toast.error('Couldn’t approve the change', { description: 'Check that the backend is running, then reopen the conversation to see the card.' })
+    } finally {
+      setBusy(action._id, false)
+      setLoading(false)
+    }
+  }
+
+  const handleReject = async (action: AgentAction) => {
+    if (!ACCESS_TOKEN || busyActionIds.has(action._id)) return
+    setBusy(action._id, true)
+    try {
+      const response = await fetch(`${API_BASE_URL}/actions/${action._id}/reject`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+      })
+      if (!response.ok) return await decisionFailed(response)
+      replaceAction(await response.json())
+    } catch (e) {
+      console.error('Error rejecting:', e)
+      toast.error('Couldn’t reject the change', { description: 'Please try again.' })
+    } finally {
+      setBusy(action._id, false)
+    }
+  }
 
   const handleSend = async (userMessage: Message, language?: string) => {
     if (!USER_ID || !ACCESS_TOKEN) return;
@@ -134,58 +219,54 @@ const Chatbot = () => {
 
       if (!response.ok || !response.body) throw new Error(`Request failed (${response.status})`);
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = ''; // a network chunk can end in the middle of an event
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, {stream: true})
-        const complete = buffer.split('\n')
-        buffer = complete.pop() ?? ''
-        const lines = complete.filter((l) => l.startsWith('data: '));
-
-        for (const line of lines) {
-          const json = line.replace('data: ', "").trim();
-
-          try {
-            const parsed = JSON.parse(json);
-            
-            if (parsed.conversationId) {
-              setCurrentConversationId(parsed.conversationId);
-            }
-            // Tool progress label, shown in the typing indicator until the first token
-            if (parsed.status) {
-              setStatus(String(parsed.status))
-            }
-            if (parsed.token) {
-              setMessages(prev => prev.map(msg => msg.id === aiMessageId ? 
-                {...msg, content: msg.content + parsed.token} : msg
-              ))
-            }
-
-            // Lookups behind the answer, for "Show your work"
-            if (parsed.evidence) {
-              setMessages(prev => prev.map(msg => msg.id === aiMessageId ?
-                {...msg, evidence: parsed.evidence} : msg
-              ))
-            }
-
-            if (parsed.saved) {
-              window.dispatchEvent(new CustomEvent("ai-chat:refresh-conversations"))
-            }
-
-            if (parsed.error) {
-              dropIfEmpty(aiMessageId)
-              toast.error('The assistant couldn’t answer', { description: String(parsed.error) })
-            }
-          } catch (e) {
-            console.error('Error parsing message chunk:', e)
-          }
+      let messageId = aiMessageId // becomes the saved row's id at {saved}
+      await readSSE(response, (parsed) => {
+        // Fixed per event: React may run the updaters below after {saved} has changed messageId
+        const id = messageId
+        if (typeof parsed.conversationId === 'string') {
+          setCurrentConversationId(parsed.conversationId);
         }
-      }
+        // Tool progress label, shown in the typing indicator until the first token
+        if (parsed.status) {
+          setStatus(String(parsed.status))
+        }
+        if (typeof parsed.token === 'string') {
+          const token = parsed.token
+          setMessages(prev => prev.map(msg => msg.id === id ?
+            {...msg, content: msg.content + token} : msg
+          ))
+        }
+
+        // An approval card, as soon as it is stored (again with the same _id when merged)
+        if (parsed.action) {
+          const action = parsed.action as AgentAction
+          setMessages(prev => prev.map(msg => msg.id === id ?
+            {...msg, actions: upsertAction(msg.actions, action)} : msg
+          ))
+        }
+
+        // Lookups behind the answer, for "Show your work"
+        if (parsed.evidence) {
+          const evidence = parsed.evidence as Evidence
+          setMessages(prev => prev.map(msg => msg.id === id ?
+            {...msg, evidence} : msg
+          ))
+        }
+
+        if (parsed.saved) {
+          if (typeof parsed.messageId === 'string') {
+            const savedId = parsed.messageId
+            messageId = savedId
+            setMessages(prev => prev.map(msg => msg.id === id ? {...msg, id: savedId} : msg))
+          }
+          window.dispatchEvent(new CustomEvent("ai-chat:refresh-conversations"))
+        }
+
+        if (parsed.error) {
+          dropIfEmpty(id)
+          toast.error('The assistant couldn’t answer', { description: String(parsed.error) })
+        }
+      })
 
     } catch (e) {
       console.error('Error sending message:', e)
@@ -253,6 +334,9 @@ const Chatbot = () => {
         onSpeak={voiceEnabled ? handleSpeak : undefined}
         speaking={speaking}
         accessToken={ACCESS_TOKEN}
+        onApprove={handleApprove}
+        onReject={handleReject}
+        busyActionIds={busyActionIds}
       />
       <ChatInput
         onSendMessage={handleSendMessage}

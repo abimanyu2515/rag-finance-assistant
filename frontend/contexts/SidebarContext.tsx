@@ -52,5 +52,5 @@ export const useSidebar = () => {
 // Left offset for content next to the docked sidebar (none on phones)
 export const contentOffset = (isCollapsed: boolean, kind: 'left' | 'ml') =>
   kind === 'left'
-    ? `left-0 md:left-20 ${isCollapsed ? 'lg:left-20' : 'lg:left-64'}`
-    : `ml-0 md:ml-20 ${isCollapsed ? 'lg:ml-20' : 'lg:ml-64'}`;
+    ? `left-0 md:left-20 ${isCollapsed ? 'lg:left-20' : 'lg:left-56'}`
+    : `ml-0 md:ml-20 ${isCollapsed ? 'lg:ml-20' : 'lg:ml-56'}`;

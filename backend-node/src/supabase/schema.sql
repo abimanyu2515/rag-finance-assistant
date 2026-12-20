@@ -295,6 +295,114 @@ create policy "Users can view their own messages"
   );
 
 
+-- 9. Budgets, goals and agent actions (services/actions/) ---------------------
+-- The chat model can only PROPOSE a change (an agent_actions row in 'pending');
+-- it runs when the user approves the card. The Budgets & Goals page goes through
+-- the same executors and logs its changes here too, with origin 'manual'.
+-- Derived, never stored: goal saved total and state, budget spent.
+
+create table if not exists public.budgets (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.users(id) on delete cascade,
+  category    text,                        -- null = overall spending (all debits)
+  amount      numeric(14, 2) not null check (amount > 0 and amount <= 10000000),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  constraint uq_budgets_user_category unique nulls not distinct (user_id, category)
+);
+
+create table if not exists public.goals (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null references public.users(id) on delete cascade,
+  name           text not null check (char_length(name) between 1 and 60),
+  target_amount  numeric(14, 2) not null check (target_amount > 0 and target_amount <= 10000000),
+  deadline       date not null,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+
+create unique index if not exists uq_goals_user_name on public.goals (user_id, lower(name));
+
+-- A withdrawal is a negative amount. add_goal_contribution keeps the sum >= 0.
+create table if not exists public.goal_contributions (
+  id          uuid primary key default gen_random_uuid(),
+  goal_id     uuid not null references public.goals(id) on delete cascade,
+  user_id     uuid not null references public.users(id) on delete cascade,
+  amount      numeric(14, 2) not null check (amount <> 0 and abs(amount) <= 10000000),
+  note        text,
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists idx_goal_contributions_goal on public.goal_contributions (goal_id);
+
+create table if not exists public.agent_actions (
+  id               uuid primary key default gen_random_uuid(),
+  user_id          uuid not null references public.users(id) on delete cascade,
+  origin           text not null check (origin in ('agent', 'manual')),
+  conversation_id  uuid references public.conversations(id) on delete cascade,
+  message_id       uuid references public.messages(id) on delete set null,
+  language         text,   -- voice language of the proposing turn (agent rows only)
+  type             text not null check (type in (
+                     'budget_set', 'budget_delete', 'goal_create', 'goal_update',
+                     'goal_delete', 'goal_contribute', 'fraud_review')),
+  params           jsonb not null,   -- server validated, never raw model arguments
+  preview          jsonb not null,   -- what the card shows
+  status           text not null check (status in ('pending', 'executed', 'failed', 'rejected', 'expired')),
+  result           jsonb,
+  created_at       timestamptz not null default now(),
+  expires_at       timestamptz,
+  decided_at       timestamptz,      -- set by the claim step, before executing
+  constraint ck_agent_actions_conversation check (origin = 'manual' or conversation_id is not null)
+);
+
+create index if not exists idx_agent_actions_conversation on public.agent_actions (conversation_id, created_at);
+create index if not exists idx_agent_actions_user on public.agent_actions (user_id, created_at desc);
+
+-- Adds (or, when negative, withdraws) goal money. The goal row lock makes the
+-- "never below ₹0" check safe when two requests arrive at once.
+-- Errors: 'goal_not_found', or 'below_zero' with the saved total in DETAIL.
+create or replace function public.add_goal_contribution(
+  p_user_id uuid,
+  p_goal_id uuid,
+  p_amount  numeric,
+  p_note    text default null
+)
+returns numeric
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_saved numeric;
+begin
+  perform 1 from public.goals where id = p_goal_id and user_id = p_user_id for update;
+  if not found then
+    raise exception 'goal_not_found';
+  end if;
+
+  select coalesce(sum(amount), 0) into v_saved
+  from public.goal_contributions
+  where goal_id = p_goal_id;
+
+  if v_saved + p_amount < 0 then
+    raise exception 'below_zero' using detail = v_saved::text;
+  end if;
+
+  insert into public.goal_contributions (goal_id, user_id, amount, note)
+  values (p_goal_id, p_user_id, p_amount, p_note);
+
+  return v_saved + p_amount;
+end;
+$$;
+
+revoke execute on function public.add_goal_contribution(uuid, uuid, numeric, text) from public, anon, authenticated;
+grant execute on function public.add_goal_contribution(uuid, uuid, numeric, text) to service_role;
+
+alter table public.budgets enable row level security;
+alter table public.goals enable row level security;
+alter table public.goal_contributions enable row level security;
+alter table public.agent_actions enable row level security;
+
+
 -- ============================================================================
 -- Migration for databases created before transaction imports existed.
 -- Paste into the Supabase SQL editor once; safe to re-run.
@@ -336,3 +444,11 @@ create policy "Users can view their own messages"
 --   where fraud_reasons is not null;
 --
 -- (then run section 7c above to create public.apply_fraud_scores)
+
+
+-- ============================================================================
+-- Migration for databases created before budgets, goals and agent actions
+-- existed. Paste section 9 above into the Supabase SQL editor once; it is safe
+-- to re-run. Run it before starting the backend: opening a conversation reads
+-- public.agent_actions. Needs Postgres 15+ (unique nulls not distinct).
+-- ============================================================================

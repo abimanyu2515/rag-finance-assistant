@@ -1,14 +1,22 @@
-import { supabase } from "../config/supabase.js";
 import { findTransactionsByFilters } from "../models/Transactions.js";
+import { listBudgets } from "../models/Budgets.js";
+import { listGoals } from "../models/Goals.js";
 import { embedText } from "./embedService.js";
 import { retrieveRelevantTransactions } from "./retrieveContext.js";
+import { stats, debitCategories } from "./transactionStats.js";
 import {
   ToolArgError, parseDate, requireDate, checkRange, startOfDay, endOfDay, istDay,
-  oneOf, clampInt, optNumber, optText,
+  oneOf, clampInt, optNumber, optText, todayIST, lastDayOfMonth,
 } from "./toolArgs.js";
+import { budgetLabel, budgetStatus, currentMonth, goalStatus } from "../services/actions/status.js";
+import { proposalReply } from "../services/actions/ledger.js";
+import { ActionError } from "../services/actions/errors.js";
 
 /**
- * Read-only tools the chat model can call (see services/chatAgent.js).
+ * Tools the chat model can call (see services/chatAgent.js). All of them read
+ * only. The propose_* tools store a pending card through ctx.proposeAction
+ * (services/actions/); the change runs only when the user approves it, never
+ * from here.
  *
  * Every handler gets `userId` from the server (req.user), never from the
  * model, and every query filters by it — RLS is bypassed by the
@@ -29,24 +37,7 @@ const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const pctChange = (from, to) => (from === 0 ? null : round2(((to - from) / from) * 100));
 
 // ─── Data access ────────────────────────────────────────────────────────
-
-// Wraps the transaction_stats RPC (schema.sql). Rows: { group_key, type, total, txn_count }.
-const stats = async (userId, { from, to, groupBy = "none", type = null, category = null, merchant = null }) => {
-  const { data, error } = await supabase.rpc("transaction_stats", {
-    p_user_id: userId,
-    p_from: startOfDay(from),
-    p_to: endOfDay(to),
-    p_group_by: groupBy,
-    p_type: type,
-    p_category: category,
-    p_merchant: merchant,
-  });
-  if (error?.code === "PGRST202") {
-    throw new Error("transaction_stats RPC not found: run section 7b of backend-node/src/supabase/schema.sql in the Supabase SQL editor.");
-  }
-  if (error) throw error;
-  return data.map((r) => ({ key: r.group_key, type: r.type, total: Number(r.total), count: Number(r.txn_count) }));
-};
+// stats() wraps the transaction_stats RPC (utils/transactionStats.js).
 
 // Collapse rows to one entry per key (summing credit/debit if both present).
 const byKey = (rows) => {
@@ -71,13 +62,16 @@ const totalsFromRows = (rows) => {
   };
 };
 
+// `id` and `alert` let the model propose a review of an open fraud alert.
 const compactTx = (t) => ({
+  id: t._id,
   date: istDay(t.timestamp),
   type: t.type,
   amount: round2(t.amount),
   merchant: t.merchant,
   category: t.category,
   suspicious: Boolean(t.isSuspicious),
+  alert: t.fraudReasons ? t.fraudReview ?? "open" : null,
   ...(t.isSuspicious && t.fraudReasons && {
     suspicious_reasons: t.fraudReasons.map((r) => r.text),
     user_confirmed_fraud: t.fraudReview === "confirmed",
@@ -135,11 +129,6 @@ const keyGroups = (rows, groupBy, keys) =>
     rows: rows.filter((r) => r.key === key),
     query: { group_by: groupBy, group_key: key },
   }));
-
-const lastDayOfMonth = (month) => {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 // ─── Tool handlers ──────────────────────────────────────────────────────
 
@@ -322,7 +311,12 @@ const handlers = {
     const query = optText(args.query, "query");
     if (!query) throw new ToolArgError("query is required");
     const embedding = await embedText(query);
-    const rows = await retrieveRelevantTransactions(userId, embedding);
+    const matches = await retrieveRelevantTransactions(userId, embedding);
+    // The match RPC has no fraud columns: read them so rows carry `alert` like list_transactions.
+    const full = matches.length
+      ? new Map((await findTransactionsByFilters(userId, { ids: matches.map((t) => t._id), limit: matches.length })).rows.map((t) => [t._id, t]))
+      : new Map();
+    const rows = matches.map((t) => ({ ...full.get(t._id), ...t, fraudReasons: full.get(t._id)?.fraudReasons, fraudReview: full.get(t._id)?.fraudReview }));
     return {
       result: {
         query,
@@ -340,7 +334,90 @@ const handlers = {
       },
     };
   },
+
+  async budget_status(userId, args) {
+    const month = args.month == null || args.month === "" ? currentMonth() : args.month;
+    if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ToolArgError("month must look like 2026-12");
+    if (month > currentMonth()) throw new ToolArgError("month can't be after the current month");
+
+    const { from, to, budgets } = await budgetStatus(userId, month);
+    if (budgets.length === 0) {
+      return { result: { month, budgets: [], note: "No budgets set" }, evidence: { note: "No budgets set", sections: [] } };
+    }
+    const allDebits = await stats(userId, { from, to, type: "debit" });
+    return {
+      result: {
+        month,
+        budgets: budgets.map((b) => ({
+          category: b.label, amount: b.amount, spent: b.spent, remaining: b.remaining, pct: round2(b.pct), state: b.state,
+        })),
+      },
+      // One figure per budget: its spent amount opens the transactions behind it.
+      evidence: {
+        sections: [buildSection({
+          from, to, filters: { type: "debit" }, rows: allDebits,
+          groups: budgets.map((b) => ({ label: b.label, rows: b.rows, query: b.category == null ? {} : { category: b.category } })),
+        })],
+      },
+    };
+  },
+
+  async goal_status(userId, args) {
+    const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : null;
+    const goals = await goalStatus(userId);
+    const picked = name ? goals.filter((g) => g.name.toLowerCase() === name.toLowerCase()) : goals;
+    if (name && picked.length === 0) {
+      throw new ToolArgError(goals.length ? `No goal named ${name}. The goals are: ${goals.map((g) => g.name).join(", ")}` : "The user has no goals yet.");
+    }
+    return {
+      result: {
+        today: todayIST(),
+        goals: picked.map((g) => ({
+          name: g.name, target: g.targetAmount, saved: g.saved, remaining: g.remaining, deadline: g.deadline,
+          months_left: g.monthsLeft, needed_per_month: g.neededPerMonth, state: g.state,
+        })),
+        ...(goals.length === 0 && { note: "No goals set" }),
+      },
+      evidence: {
+        note: "Goal savings are the amounts added on the Budgets & Goals page or through approved cards, not bank transactions.",
+        sections: [],
+      },
+    };
+  },
+
+  propose_budget: propose(
+    (a) => (a.action === "delete" ? "budget_delete" : "budget_set"),
+    (a) => ({ category: a.category, amount: a.amount })
+  ),
+  propose_goal: propose(
+    (a) => ({ create: "goal_create", update: "goal_update", delete: "goal_delete" })[a.action],
+    (a) => ({ name: a.name, new_name: a.new_name, target_amount: a.target_amount, deadline: a.deadline })
+  ),
+  propose_goal_contribution: propose(
+    () => "goal_contribute",
+    (a) => ({ name: a.name, amount: a.amount })
+  ),
+  propose_fraud_review: propose(
+    () => "fraud_review",
+    (a) => ({ transaction_id: a.transaction_id, review: a.review })
+  ),
 };
+
+// The propose_* tools: validate and store a pending card (services/actions/ledger.js).
+// The card is the only output; there is no evidence, since nothing was looked up.
+function propose(typeOf, rawArgs) {
+  return async (userId, args, ctx) => {
+    if (!ctx?.proposeAction) throw new ToolArgError("Actions are not available here");
+    const type = typeOf(args);
+    if (!type) throw new ToolArgError("action must be one of the listed values");
+    try {
+      return { result: proposalReply(await ctx.proposeAction({ type, rawArgs: rawArgs(args) })), evidence: null };
+    } catch (err) {
+      if (err instanceof ActionError) throw new ToolArgError(err.message);
+      throw err;
+    }
+  };
+}
 
 // ─── Tool schemas for Groq (OpenAI function-calling format) ─────────────
 
@@ -424,22 +501,86 @@ export const TOOL_DEFINITIONS = [
     { query: { type: "string", description: "What to look for, in English" } },
     ["query"]
   ),
+  fn(
+    "budget_status",
+    "The user's monthly budgets against what they spent: amount, spent, remaining, percent used, state (under / near / over). Use for 'how am I doing on my budget'.",
+    { month: { type: "string", description: "YYYY-MM, default the current month" } }
+  ),
+  fn(
+    "goal_status",
+    "The user's savings goals: target, saved, remaining, deadline, months left, amount needed per month, state (active / reached / missed). Use for 'am I on track for my goal'.",
+    { name: { type: "string", description: "Goal name, optional (default all goals)" } }
+  ),
+  fn(
+    "propose_budget",
+    "Propose setting or removing a monthly budget. ONLY when the user asks to create, change or remove a budget. This makes a card the user must approve; nothing changes until then.",
+    {
+      action: { type: "string", enum: ["set", "delete"] },
+      category: { type: "string", description: "Exact debit category name from DATA AVAILABLE, or \"overall\" for all spending" },
+      amount: { type: "number", description: "Monthly amount in ₹ (for set)" },
+    },
+    ["action", "category"]
+  ),
+  fn(
+    "propose_goal",
+    "Propose creating, changing or deleting a savings goal. ONLY when the user asks for it. This makes a card the user must approve; nothing changes until then.",
+    {
+      action: { type: "string", enum: ["create", "update", "delete"] },
+      name: { type: "string", description: "The goal's name (for update and delete, its current name)" },
+      new_name: { type: "string", description: "update only: a new name" },
+      target_amount: { type: "number", description: "Target in ₹ (create; update to change it)" },
+      deadline: dateProp("create; update to change it. A month alone means its last day"),
+    },
+    ["action", "name"]
+  ),
+  fn(
+    "propose_goal_contribution",
+    "Propose adding money to a savings goal, or withdrawing it with a negative amount. ONLY when the user asks for it. Makes a card the user must approve.",
+    {
+      name: { type: "string", description: "The goal's name" },
+      amount: { type: "number", description: "₹ to add; negative to withdraw" },
+    },
+    ["name", "amount"]
+  ),
+  fn(
+    "propose_fraud_review",
+    "Propose marking an open fraud alert as fraud (confirmed) or as fine (dismissed). ONLY when the user asks. Get the id from list_transactions (suspicious_only: true) rows with alert \"open\". Makes a card the user must approve.",
+    {
+      transaction_id: { type: "string", description: "The id of the transaction, from list_transactions" },
+      review: { type: "string", enum: ["confirmed", "dismissed"], description: "confirmed = it is fraud, dismissed = it was the user" },
+    },
+    ["transaction_id", "review"]
+  ),
 ];
+
+// Budgets and goals are optional context: a missing table (migration not applied) must not break the chat.
+const orNone = (promise, what) =>
+  promise.catch((err) => {
+    console.warn(`Couldn't load ${what} for the prompt:`, err?.message ?? err);
+    return [];
+  });
 
 /**
  * What data exists for this user, for the system prompt: the months that
- * have transactions and the exact category names (so the model passes
- * "Food", not "food expenses").
- * @returns {Promise<{months: string[], categories: string[]}>}
+ * have transactions, the exact category names (so the model passes "Food",
+ * not "food expenses"), the debit categories a budget can use, and the
+ * names of their budgets and goals.
+ * @returns {Promise<{months: string[], categories: string[], debitCategories: string[], budgets: string[], goals: string[]}>}
  */
 export const getDataOverview = async (userId) => {
-  const [months, categories] = await Promise.all([
+  const [months, categories, debit, budgets, goals] = await Promise.all([
     stats(userId, { groupBy: "month" }),
     stats(userId, { groupBy: "category" }),
+    debitCategories(userId),
+    orNone(listBudgets(userId), "budgets"),
+    orNone(listGoals(userId), "goals"),
   ]);
   return {
     months: [...new Set(months.map((r) => r.key))].sort(),
     categories: byKey(categories).map((r) => r.key),
+    debitCategories: debit,
+    budgets: budgets.map((b) => budgetLabel(b.category)),
+    goals: goals.map((g) => g.name),
   };
 };
 
@@ -452,6 +593,12 @@ export const TOOL_STATUS = {
   compare_periods: "Comparing the two periods…",
   list_transactions: "Finding the matching transactions…",
   search_transactions: "Searching your transactions…",
+  budget_status: "Checking your budgets…",
+  goal_status: "Checking your goals…",
+  propose_budget: "Preparing the change for you to approve…",
+  propose_goal: "Preparing the change for you to approve…",
+  propose_goal_contribution: "Preparing the change for you to approve…",
+  propose_fraud_review: "Preparing the change for you to approve…",
 };
 
 // Names shown in the "Show your work" panel.
@@ -463,6 +610,12 @@ const TOOL_TITLE = {
   compare_periods: "Period comparison",
   list_transactions: "Transaction list",
   search_transactions: "Search by meaning",
+  budget_status: "Budgets",
+  goal_status: "Savings goals",
+  propose_budget: "Budget change",
+  propose_goal: "Goal change",
+  propose_goal_contribution: "Goal money",
+  propose_fraud_review: "Fraud review",
 };
 
 /**
@@ -471,12 +624,15 @@ const TOOL_TITLE = {
  * @param {string} name     - tool name from the model
  * @param {string|object} rawArgs - JSON string (as Groq sends it) or object
  * @param {string} userId   - authenticated user id (server-side only)
- * @returns {Promise<{result: object, evidence: object}>}
+ * @param {{proposeAction?: ({type, rawArgs}) => Promise<object>}} [ctx] - the turn's card sink;
+ *   without it the propose_* tools return { error }. Read tools ignore it.
+ * @returns {Promise<{result: object, evidence: object|null}>} evidence null for propose_* tools (no lookup)
  */
-export const runTool = async (name, rawArgs, userId) => {
+export const runTool = async (name, rawArgs, userId, ctx = {}) => {
   const known = Object.hasOwn(handlers, name);
   const step = { tool: name, title: known ? TOOL_TITLE[name] ?? name : "Unknown lookup" };
-  const fail = (error) => ({ result: { error }, evidence: { ...step, failed: true, sections: [] } });
+  const isProposal = name.startsWith("propose_");
+  const fail = (error) => ({ result: { error }, evidence: isProposal ? null : { ...step, failed: true, sections: [] } });
 
   if (!known) return fail(`Unknown tool "${name}"`);
   if (!userId) return fail("No user");
@@ -490,8 +646,8 @@ export const runTool = async (name, rawArgs, userId) => {
   }
 
   try {
-    const { result, evidence } = await handlers[name](userId, args);
-    return { result, evidence: { ...step, ...evidence } };
+    const { result, evidence } = await handlers[name](userId, args, ctx);
+    return { result, evidence: evidence && { ...step, ...evidence } };
   } catch (err) {
     if (err instanceof ToolArgError) return fail(err.message);
     console.error(`Tool ${name} failed:`, err);

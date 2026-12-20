@@ -1,6 +1,8 @@
 'use client'
 
-import { LogOut, Menu } from 'lucide-react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { Bell, LogOut, Menu, Search } from 'lucide-react'
 import { useSidebar } from '@/contexts/SidebarContext'
 import { signOut, useSession } from 'next-auth/react'
 import ThemeToggle from '@/components/ThemeToggle'
@@ -8,35 +10,56 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 
-const CustomHeader = ({title}: {title: string}) => {
+const tile = 'h-10 shrink-0 flex items-center justify-center rounded-lg bg-panel hover:bg-control-hover text-ink transition-colors cursor-pointer'
+
+const CustomHeader = ({ title }: { title: string }) => {
   const { data: session } = useSession()
   const name = session?.user?.name
   const email = session?.user?.email
   const { setIsDrawerOpen } = useSidebar()
+  const router = useRouter()
+
+  const search = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const q = String(new FormData(e.currentTarget).get('q') ?? '').trim()
+    router.push(q ? `/transactions?q=${encodeURIComponent(q)}` : '/transactions')
+  }
 
   return (
-    <div className='flex w-full min-w-0 items-center justify-between gap-3 px-4 sm:px-6 lg:px-10'>
-        <div className='flex min-w-0 items-center gap-2'>
-            {/* Phones only: the sidebar is hidden, so open it as a drawer */}
-            <button
-              onClick={() => setIsDrawerOpen(true)}
-              className='md:hidden -ml-2 size-10 shrink-0 flex items-center justify-center rounded-lg text-ink-2 hover:bg-control cursor-pointer'
-              aria-label='Open menu'
-            >
-              <Menu size={22} />
+    <div className='flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3 px-4'>
+        {/* Phones only: the sidebar is hidden, so open it as a drawer */}
+        <div className='flex md:hidden min-w-0 items-center gap-2'>
+            <button onClick={() => setIsDrawerOpen(true)} className={`${tile} w-10`} aria-label='Open menu'>
+              <Menu size={20} />
             </button>
-            <h1 className='text-xl sm:text-2xl lg:text-3xl font-semibold truncate'>{title}</h1>
+            <p className='text-lg font-semibold truncate' aria-hidden='true'>{title}</p>
         </div>
 
-        <div className='flex shrink-0 items-center gap-2 sm:gap-3'>
+        <form onSubmit={search} role='search' className='hidden md:flex flex-1 max-w-72 items-center gap-2.5 h-10 rounded-lg bg-panel px-3 border border-transparent focus-within:border-line-strong'>
+            <Search size={18} className='shrink-0' aria-hidden='true' />
+            <input
+              name='q'
+              aria-label='Search your latest transactions'
+              placeholder='Quick search'
+              className='w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-ink-subtle'
+            />
+        </form>
+
+        <div className='flex shrink-0 items-center gap-2'>
+            <Link href='/fraud-detection' className={`${tile} w-10 max-sm:hidden`} aria-label='Fraud alerts' title='Fraud alerts'>
+              <Bell size={18} />
+            </Link>
             <ThemeToggle />
 
             <DropdownMenu>
-              <DropdownMenuTrigger
-                className='size-10 rounded-full bg-brand hover:bg-brand-hover text-white font-semibold cursor-pointer transition-colors'
-                aria-label='Account menu'
-              >
-                {name?.charAt(0).toUpperCase() || 'U'}
+              <DropdownMenuTrigger className={`${tile} gap-2.5 px-1.5 lg:pr-4`} aria-label='Account menu'>
+                <span className='size-7 rounded-full bg-brand text-on-brand text-sm font-semibold flex items-center justify-center'>
+                  {name?.charAt(0).toUpperCase() || 'U'}
+                </span>
+                <span className='hidden lg:block text-left max-w-44'>
+                  <span className='block text-xs font-medium truncate'>{name}</span>
+                  <span className='block text-[11px] text-ink-subtle truncate'>{email}</span>
+                </span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end' className='min-w-52 bg-panel border-line text-ink'>
                 {(name || email) && (

@@ -42,6 +42,15 @@ export const endOfDay = (day) => {
 export const istDay = (timestamp) =>
   timestamp ? new Date(timestamp).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : null;
 
+// Today as an India calendar day, "2026-12-20".
+export const todayIST = () => istDay(new Date());
+
+// "2026-12" → "2026-12-31"
+export const lastDayOfMonth = (month) => {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+
 export const oneOf = (value, allowed, field, fallback) => {
   if (value == null || value === "") return fallback;
   if (!allowed.includes(value)) throw new ToolArgError(`${field} must be one of: ${allowed.join(", ")}`);

@@ -27,9 +27,10 @@ const SignIn = () => {
 
   return (
     <>
-      <h1 className="text-xl text-center mb-6 lg:mb-10">Welcome Back..!</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
+      <p className="text-sm text-ink-muted mt-1 mb-8">Sign in to see your finances.</p>
 
-      <form className="w-full flex flex-col space-y-5" onSubmit={handleSubmit}>
+      <form className="w-full flex flex-col gap-4" onSubmit={handleSubmit}>
         <InputField 
           name="email"
           label="Email"
@@ -45,7 +46,7 @@ const SignIn = () => {
           type="password"
         />
 
-        <button type="submit" className="h-12 rounded-lg border-2 border-yellow-300 bg-yellow-400 px-3 text-black hover:bg-black hover:text-yellow-300 hover:font-semibold cursor-pointer">Sign In</button>
+        <button type="submit" className="h-11 rounded-lg bg-action hover:bg-action-hover text-on-action text-sm font-medium transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70">Sign In</button>
 
         <FooterLink text="Don't have an account?" linkText="Sign Up" href="/sign-up" />
       </form>

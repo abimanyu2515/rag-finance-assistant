@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -14,12 +14,13 @@ type Props = {
 
 const RangeSelect = ({ value, onChange, label }: Props) => {
   return (
-    <div className='flex items-center gap-3 sm:gap-4'>
-      <span className='hidden sm:inline text-sm text-ink-muted'>Showing data:</span>
       <DropdownMenu>
-        <DropdownMenuTrigger className='flex items-center gap-4 bg-panel border border-line hover:border-line-strong rounded-lg px-4 py-2.5 text-sm cursor-pointer transition-colors'>
+        <DropdownMenuTrigger
+          aria-label={`Period: ${label}`}
+          className='flex items-center gap-2 bg-panel border border-line hover:bg-control rounded-lg h-10 px-3 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap'
+        >
           {label}
-          <CalendarDays size={18} className='text-ink-muted' />
+          <ChevronDown size={14} className='text-ink-muted' />
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end' className='bg-panel border-line text-ink'>
           <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(v as RangeKey)}>
@@ -31,7 +32,6 @@ const RangeSelect = ({ value, onChange, label }: Props) => {
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-    </div>
   )
 }
 

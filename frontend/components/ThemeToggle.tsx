@@ -26,7 +26,7 @@ const ThemeToggle = () => {
   return (
     <button
       onClick={toggle}
-      className='size-10 flex items-center justify-center rounded-full bg-control hover:bg-control-hover text-ink-2 transition-colors cursor-pointer'
+      className='size-10 shrink-0 flex items-center justify-center rounded-lg bg-panel hover:bg-control-hover text-ink transition-colors cursor-pointer'
       aria-label='Toggle dark mode'
       title='Toggle dark mode'
     >

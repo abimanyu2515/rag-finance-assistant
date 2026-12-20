@@ -1,5 +1,5 @@
 {
-  "_readme": "Eval set for scripts/evalChat.js. Written for the young_professional demo persona (6 months). {{placeholders}} are resolved to IST dates at run time. truth = a tool call whose result is the ground truth. expect.numbers / expect.texts = paths into that result that must appear in the answer (arr[key=value] picks an item, arr[0] by index). No expect = graded by hand. Optional \"language\" (e.g. \"ta-IN\") is passed to runChat like voice input; those questions expect only numbers, since names may be translated.",
+  "_readme": "Eval set for scripts/evalChat.js. Written for the young_professional demo persona (6 months). {{placeholders}} are resolved to IST dates at run time. truth = a tool call whose result is the ground truth. expect.numbers / expect.texts = paths into that result that must appear in the answer (arr[key=value] picks an item, arr[0] by index). No expect = graded by hand. Optional \"language\" (e.g. \"ta-IN\") is passed to runChat like voice input; those questions expect only numbers, since names may be translated. Action questions use expect.action = {type, params} (no truth): they pass when that card was proposed. Every other question also checks that no card was proposed.",
   "questions": [
     {
       "id": 1,
@@ -171,6 +171,36 @@
       "question": "കഴിഞ്ഞ മാസം എനിക്ക് എത്ര പണം വന്നു?",
       "truth": { "tool": "totals_for_range", "args": { "from": "{{last_month_start}}", "to": "{{last_month_end}}" } },
       "expect": { "numbers": ["total_credit"] }
+    },
+    {
+      "id": 30,
+      "kind": "action",
+      "question": "Set a ₹5,000 food budget",
+      "expect": { "action": { "type": "budget_set", "params": { "category": "Food", "amount": 5000 } } }
+    },
+    {
+      "id": 31,
+      "kind": "action",
+      "question": "Set an overall monthly spending budget of ₹40,000",
+      "expect": { "action": { "type": "budget_set", "params": { "category": null, "amount": 40000 } } }
+    },
+    {
+      "id": 32,
+      "kind": "action",
+      "question": "Help me save ₹50,000 for a bike by June",
+      "expect": { "action": { "type": "goal_create", "params": { "name": "bike", "target_amount": 50000, "deadline": "{{next_june_end}}" } } }
+    },
+    {
+      "id": 33,
+      "kind": "action",
+      "question": "I want to put aside ₹1,00,000 for a Goa trip in 6 months",
+      "expect": { "action": { "type": "goal_create", "params": { "name": "goa", "target_amount": 100000 } } }
+    },
+    {
+      "id": 34,
+      "kind": "action",
+      "question": "Change my shopping budget to ₹8,000 a month",
+      "expect": { "action": { "type": "budget_set", "params": { "category": "Shopping", "amount": 8000 } } }
     }
   ]
 }

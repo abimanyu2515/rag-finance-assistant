@@ -68,8 +68,8 @@ export const ConfirmProvider = ({ children }: { children: React.ReactNode }) => 
               </AlertDialog.Cancel>
               <AlertDialog.Action
                 onClick={() => settle(true)}
-                className={`rounded-lg px-4 py-2 text-sm text-white transition-colors cursor-pointer ${
-                  options?.destructive ? 'bg-neg hover:opacity-90' : 'bg-brand hover:bg-brand-hover'
+                className={`rounded-lg px-4 py-2 text-sm transition-colors cursor-pointer ${
+                  options?.destructive ? 'bg-neg hover:opacity-90 text-white dark:text-black' : 'bg-action hover:bg-action-hover text-on-action'
                 }`}
               >
                 {options?.confirmLabel ?? 'Confirm'}
