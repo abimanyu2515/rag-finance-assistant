@@ -3,49 +3,60 @@
 import { useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import PageShell from '@/components/PageShell'
-import BalanceSummaryCard from '@/components/dashboard/BalanceSummaryCard'
-import SpendingCard from '@/components/dashboard/SpendingCard'
-import FraudAlertsCard from '@/components/dashboard/FraudAlertsCard'
-import RecentTransactionsCard from '@/components/dashboard/RecentTransactionsCard'
-import SavingsCard from '@/components/dashboard/SavingsCard'
-import AssistantPromoCard from '@/components/dashboard/AssistantPromoCard'
+import BalanceOverviewCard from '@/components/dashboard/BalanceOverviewCard'
+import BudgetTipCard from '@/components/dashboard/BudgetTipCard'
+import CostAnalysisCard from '@/components/dashboard/CostAnalysisCard'
+import FinancialHealthCard from '@/components/dashboard/FinancialHealthCard'
+import FraudAlerts from '@/components/dashboard/FraudAlerts'
+import GoalTrackerCard from '@/components/dashboard/GoalTrackerCard'
+import QuickActionsCard from '@/components/dashboard/QuickActionsCard'
 import RangeSelect from '@/components/dashboard/RangeSelect'
-import { type RangeKey, applyRange } from '@/lib/dashboard'
+import RecentTransactionsCard from '@/components/dashboard/RecentTransactionsCard'
+import SpendingLimitCard from '@/components/dashboard/SpendingLimitCard'
+import { RANGES, type RangeKey, applyRange } from '@/lib/dashboard'
+import { useBudgets } from '@/lib/useBudgets'
 import { useTransactions } from '@/lib/useTransactions'
 
 const Dashboard = () => {
   const { data: session } = useSession()
-  const { transactions: txList } = useTransactions()
+  const { transactions: txList, loading } = useTransactions()
+  const { budgets, goals, error: budgetsError } = useBudgets()
   const [range, setRange] = useState<RangeKey>('all')
 
-  const { filtered, rangeLabel, previousSpend } = useMemo(() => applyRange(txList, range), [txList, range])
-
-  const firstName = session?.user?.name?.split(' ')[0]
-  const byDay = range === 'month' || range === '30d'
+  const { filtered, rangeLabel, previous, days } = useMemo(() => applyRange(txList, range), [txList, range])
 
   return (
-    <PageShell title='Dashboard'>
-      <div className='flex flex-wrap items-center justify-between gap-4 mb-6 lg:mb-8'>
-        <p className='text-sm text-ink-muted'>
-          Hello{firstName ? ` ${firstName}` : ''}, let&apos;s look at your financial data:
-        </p>
-        <RangeSelect value={range} onChange={setRange} label={rangeLabel} />
-      </div>
+    <PageShell title='Dashboard' hideTitle>
+      <div className='grid gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]'>
+        <div className='flex flex-col gap-4 min-w-0'>
+          <BalanceOverviewCard
+            transactions={filtered}
+            byDay={range === '7d' || range === 'month' || range === '30d'}
+            previous={previous}
+            days={days}
+            loading={loading}
+            rangeControl={<RangeSelect value={range} onChange={setRange} label={RANGES.find(r => r.key === range)!.label} />}
+          />
+          <div className='grid gap-4 md:grid-cols-2'>
+            <SpendingLimitCard budgets={budgets} error={budgetsError} />
+            <BudgetTipCard transactions={filtered} budgets={budgets} />
+          </div>
+          <div className='flex-1 grid gap-4 md:grid-cols-2 min-[87.5rem]:grid-cols-3'>
+            <CostAnalysisCard transactions={filtered} rangeLabel={rangeLabel} />
+            <FinancialHealthCard transactions={filtered} rangeLabel={rangeLabel} />
+            <GoalTrackerCard goals={goals} error={budgetsError} className='md:max-[87.5rem]:col-span-2' />
+          </div>
+        </div>
 
-      <div className='grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6'>
-        <BalanceSummaryCard transactions={filtered} rangeLabel={rangeLabel} byDay={byDay} />
-        <SpendingCard transactions={filtered} rangeLabel={rangeLabel} previousSpend={previousSpend} />
-        <FraudAlertsCard transactions={filtered} />
-
-        <RecentTransactionsCard
-          transactions={filtered}
-          rangeLabel={rangeLabel}
-          className='md:col-span-2'
-          emptyText={txList.length ? undefined : 'No transactions yet. Open the full history to load demo data or connect a bank.'}
-        />
-        <div className='flex flex-col gap-6 md:col-span-2 xl:col-span-1'>
-          <SavingsCard transactions={filtered} />
-          <AssistantPromoCard />
+        <div className='grid gap-4 md:max-xl:grid-cols-2 xl:flex xl:flex-col min-w-0'>
+          <QuickActionsCard goals={goals} goalsError={budgetsError} name={session?.user?.name}>
+            <FraudAlerts transactions={filtered} />
+          </QuickActionsCard>
+          <RecentTransactionsCard
+            transactions={filtered}
+            className='xl:flex-1'
+            emptyText={loading ? 'Loading transactions…' : txList.length ? undefined : 'No transactions yet. Open “View all” to load demo data or connect a bank.'}
+          />
         </div>
       </div>
     </PageShell>

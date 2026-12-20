@@ -15,7 +15,7 @@ const components: Components = {
       {children}
     </a>
   ),
-  ul: ({ children }) => <ul className='my-2 pl-5 list-disc space-y-1 marker:text-brand'>{children}</ul>,
+  ul: ({ children }) => <ul className='my-2 pl-5 list-disc space-y-1 marker:text-brand-ink'>{children}</ul>,
   ol: ({ children }) => <ol className='my-2 pl-5 list-decimal space-y-1 marker:text-ink-subtle'>{children}</ol>,
   li: ({ children }) => <li className='pl-1'>{children}</li>,
   blockquote: ({ children }) => (

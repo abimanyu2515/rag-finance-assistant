@@ -32,6 +32,8 @@ const EXTRA = [
   { tool: "list_transactions", args: { min_amount: 500, max_amount: 2000, category: "food", sort: "smallest" } },
   { tool: "totals_for_range", args: { from: "2001-01-01", to: "2001-01-31" } }, // no data
   { tool: "search_transactions", args: { query: "streaming services" } },
+  { tool: "budget_status", args: {} }, // each budget's spent opens its transactions (needs budgets set)
+  { tool: "goal_status", args: {} }, // no figures, only a note
 ];
 
 const loadAll = async (userId, query) => {
@@ -64,7 +66,7 @@ const main = async () => {
 
   const tokens = dateTokens();
   const { questions } = JSON.parse(fs.readFileSync(new URL("../../eval/questions.json", import.meta.url), "utf8"));
-  const calls = [...questions.map((q) => q.truth), ...EXTRA].map(({ tool, args }) => ({
+  const calls = [...questions.filter((q) => q.truth).map((q) => q.truth), ...EXTRA].map(({ tool, args }) => ({
     tool,
     args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, resolve(v, tokens)])),
   }));

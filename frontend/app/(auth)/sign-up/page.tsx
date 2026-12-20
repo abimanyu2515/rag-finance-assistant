@@ -45,9 +45,10 @@ const SignUp = () => {
 
   return (
     <>
-      <h1 className="text-xl text-center mb-6 lg:mb-10">Welcome to <span className="text-title">Query-Fi</span></h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Create your account</h1>
+      <p className="text-sm text-ink-muted mt-1 mb-8">Then load demo data or connect a sandbox bank.</p>
 
-      <form className="w-full flex flex-col space-y-5" onSubmit={handleSubmit}>
+      <form className="w-full flex flex-col gap-4" onSubmit={handleSubmit}>
         <InputField 
           name="fullname"
           label="Full Name"
@@ -70,7 +71,7 @@ const SignUp = () => {
           type="password"
         />
 
-        <button type="submit" disabled={loading} className="h-12 rounded-lg border-2 border-yellow-300 bg-yellow-400 px-3 text-black hover:bg-black hover:text-yellow-300 hover:font-semibold cursor-pointer disabled:cursor-wait disabled:opacity-70">{loading ? "Creating account…" : "Sign Up"}</button>
+        <button type="submit" disabled={loading} className="h-11 rounded-lg bg-action hover:bg-action-hover text-on-action text-sm font-medium transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70">{loading ? "Creating account…" : "Sign Up"}</button>
 
         <FooterLink text="Already have an account?" linkText="Sign In" href="/sign-in" />
       </form>

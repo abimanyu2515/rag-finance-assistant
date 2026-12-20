@@ -8,7 +8,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-poppins);
+  --font-sans: var(--font-jakarta);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -62,74 +62,85 @@
   --color-pos: var(--app-pos);
   --color-neg: var(--app-neg);
   --color-brand: var(--app-brand);
-  --color-brand-hover: var(--app-brand-hover);
   --color-brand-ink: var(--app-brand-ink);
+  --color-on-brand: var(--app-on-brand);
+  --color-action: var(--app-action);
+  --color-action-hover: var(--app-action-hover);
+  --color-on-action: var(--app-on-action);
+  --color-track: var(--app-track);
+  --color-sun: var(--app-sun);
+  --color-forest: var(--app-forest);
   --color-peach: var(--app-peach);
   --color-peach-ink: var(--app-peach-ink);
 }
 
 :root {
-  --app-surface: #f4f4f6;
+  --app-surface: #f1f1f1;
   --app-chrome: #ffffff;
   --app-panel: #ffffff;
-  --app-control: #f0f0f3;
-  --app-control-hover: #e5e5ea;
+  --app-control: #f4f4f4;
+  --app-control-hover: #e9e9e9;
+  --app-track: #e4e4e4;
   --app-line: rgb(0 0 0 / 0.1);
-  --app-line-soft: rgb(0 0 0 / 0.06);
-  --app-line-strong: rgb(0 0 0 / 0.22);
-  --app-ink: #111114;
-  --app-ink-2: #3f3f46;
-  --app-ink-muted: #6b6b76;
-  --app-ink-subtle: #8e8e99;
-  --app-pos: #16a34a;
-  --app-neg: #dc2626;
-  --app-brand: #8b5cf6;
-  --app-brand-hover: #7c3aed;
-  --app-brand-ink: #7c3aed;
-  --app-peach: #f2a65a;
-  --app-peach-ink: #b45309;
+  --app-line-soft: rgb(0 0 0 / 0.04);
+  --app-line-strong: rgb(0 0 0 / 0.25);
+  --app-ink: #121212;
+  --app-ink-2: #333333;
+  --app-ink-muted: #5e5e5e;
+  --app-ink-subtle: #737373;
+  --app-pos: #3f7d16;
+  --app-neg: #d92d20;
+  --app-brand: #84c441;
+  --app-brand-ink: #3f7d16;
+  --app-on-brand: #14200a;
+  --app-action: #121212;
+  --app-action-hover: #333333;
+  --app-on-action: #ffffff;
+  --app-peach: #f5a04a;
+  --app-peach-ink: #a8500a;
+  --app-sun: #f2dc2e;
+  --app-forest: #3f7d20;
+  --app-hatch: rgb(255 255 255 / 0.28);
   color-scheme: light;
 }
 
 .dark {
-  --app-surface: #0b0b0b;
-  --app-chrome: #000000;
-  --app-panel: #161616;
-  --app-control: #242424;
-  --app-control-hover: #303030;
-  --app-line: rgb(255 255 255 / 0.1);
+  --app-surface: #0d0d0d;
+  --app-chrome: #171717;
+  --app-panel: #1a1a1a;
+  --app-control: #252525;
+  --app-control-hover: #323232;
+  --app-track: #363636;
+  --app-line: rgb(255 255 255 / 0.12);
   --app-line-soft: rgb(255 255 255 / 0.05);
-  --app-line-strong: rgb(255 255 255 / 0.22);
-  --app-ink: #fafafa;
-  --app-ink-2: #d4d4d4;
-  --app-ink-muted: #a3a3a3;
-  --app-ink-subtle: #737373;
-  --app-pos: #4ade80;
+  --app-line-strong: rgb(255 255 255 / 0.28);
+  --app-ink: #f5f5f5;
+  --app-ink-2: #d6d6d6;
+  --app-ink-muted: #a6a6a6;
+  --app-ink-subtle: #8c8c8c;
+  --app-pos: #9ad65a;
   --app-neg: #f87171;
-  --app-brand: #8b5cf6;
-  --app-brand-hover: #7c4ddf;
-  --app-brand-ink: #a78bfa;
-  --app-peach: #f9d7b5;
-  --app-peach-ink: #f9d7b5;
+  --app-brand: #84c441;
+  --app-brand-ink: #9ad65a;
+  --app-on-brand: #14200a;
+  --app-action: #f5f5f5;
+  --app-action-hover: #d6d6d6;
+  --app-on-action: #121212;
+  --app-peach: #ee8f35;
+  --app-peach-ink: #f7b878;
+  --app-sun: #f0dc3c;
+  --app-forest: #4c8f28;
+  --app-hatch: rgb(0 0 0 / 0.16);
   color-scheme: dark;
 }
 
+/* Fine diagonal lines over a colored fill (bars, the goals card, decoration) */
+@utility hatch {
+  background-image: repeating-linear-gradient(-45deg, var(--app-hatch) 0 1px, transparent 1px 4px);
+}
+
 body {
-  font-family: var(--font-poppins), sans-serif;
-}
-
-.text-title {
-  background: linear-gradient(180deg, orange 10%, pink 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.text-rag {
-  background: linear-gradient(60deg, pink 0%, blue 90%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-family: var(--font-jakarta), sans-serif;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -151,7 +162,7 @@ body {
 }
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.5rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.141 0.005 285.823);
   --card: oklch(1 0 0);

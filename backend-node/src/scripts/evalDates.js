@@ -20,6 +20,8 @@ export const dateTokens = () => {
     prev_month_end: ymd(last(y, m - 2)),
     year_start: `${y}-01-01`,
     last_30_start: ymd(d30),
+    // "by June": the last day of the next June on or after today
+    next_june_end: `${today <= `${y}-06-30` ? y : y + 1}-06-30`,
   };
 };
 

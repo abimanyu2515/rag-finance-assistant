@@ -1,6 +1,7 @@
 export const TABLE_NAME = 'conversations';
 
 import { supabase } from "../config/supabase.js";
+import { expireStaleActions, listConversationActions, toClient } from "./AgentActions.js";
 
 /**
  * Conversations are now a parent table + a separate `messages` table
@@ -11,21 +12,22 @@ import { supabase } from "../config/supabase.js";
  * same as `conversation.messages` used to look on the Mongoose doc.
  */
 
-const conversationFromRow = (row, messages = []) => ({
+const conversationFromRow = (row, messages = [], actions = []) => ({
   _id: row.id,
   userId: row.user_id,
   title: row.title,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  messages: messages.map(messageFromRow),
+  messages: messages.map((m) => messageFromRow(m, actions.filter((a) => a.messageId === m.id))),
 });
 
-const messageFromRow = (row) => ({
+const messageFromRow = (row, actions = []) => ({
   _id: row.id,
   role: row.role,
   content: row.content,
   created_at: row.created_at,
   evidence: row.evidence ?? null, // "Show your work" data, assistant messages only
+  actions: actions.map(toClient), // approval cards proposed in this reply, oldest first
 });
 
 export const findConversationById = async (conversationId, userId) => {
@@ -46,7 +48,11 @@ export const findConversationById = async (conversationId, userId) => {
     .order("created_at", { ascending: true });
 
   if (msgError) throw msgError;
-  return conversationFromRow(conv, messages);
+
+  // Cards with their current status (stale ones expire first, lazily).
+  await expireStaleActions(userId);
+  const actions = await listConversationActions(userId, conversationId);
+  return conversationFromRow(conv, messages, actions);
 };
 
 export const createConversation = async (userId, title = "New Chat") => {

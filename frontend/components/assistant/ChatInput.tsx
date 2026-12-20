@@ -128,7 +128,7 @@ const ChatInput = ({
                 onClick={recorder.recording ? recorder.stop : recorder.start}
                 disabled={disabled || transcribing || !accessToken}
                 className={`rounded-xl p-2.5 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                  recorder.recording ? 'bg-neg text-white' : 'text-ink-muted hover:text-ink hover:bg-control'
+                  recorder.recording ? 'bg-neg text-white dark:text-black' : 'text-ink-muted hover:text-ink hover:bg-control'
                 }`}
                 aria-label={recorder.recording ? 'Stop recording' : 'Speak your question'}
                 title={recorder.recording ? 'Stop recording' : 'Speak your question'}
@@ -143,7 +143,7 @@ const ChatInput = ({
           <button
             onClick={handleSend}
             disabled={disabled || busyVoice || !input.trim()}
-            className="bg-brand hover:bg-brand-hover disabled:bg-control disabled:text-ink-subtle disabled:cursor-not-allowed text-white rounded-xl p-2.5 transition-colors cursor-pointer"
+            className="bg-action hover:bg-action-hover disabled:bg-control disabled:text-ink-subtle disabled:cursor-not-allowed text-on-action rounded-xl p-2.5 transition-colors cursor-pointer"
             aria-label="Send message"
           >
             <ArrowUp className='size-5' />

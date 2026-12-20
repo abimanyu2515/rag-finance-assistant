@@ -26,14 +26,16 @@ const MAX_TOOL_ROUNDS = 3;
  * @param {string}   [p.language] - reply language code from voice input (services/sarvam.js LANGUAGES)
  * @param {(token: string) => void}  [p.onToken]
  * @param {(status: string) => void} [p.onStatus] - progress label while tools run
+ * @param {({type, rawArgs}) => Promise<object>} [p.proposeAction] - stores a pending card
+ *   (services/actions/ledger.js createTurnProposals); without it the propose_* tools return { error }
  * @returns {Promise<{reply: string, toolCalls: Array<{name, args, result}>, finishReason: string|null, evidence: {steps: object[]}|null}>}
  *   evidence: what each lookup covered, for the "Show your work" panel (null in rag mode)
  */
-export const runChat = async ({ userId, message, history = [], mode = "tools", language, onToken = () => {}, onStatus = () => {} }) => {
+export const runChat = async ({ userId, message, history = [], mode = "tools", language, onToken = () => {}, onStatus = () => {}, proposeAction }) => {
   const userName = (await findUserNameById(userId).catch(() => null)) || "the user";
   return mode === "rag"
     ? runRag({ userId, userName, message, history, language, onToken })
-    : runTools({ userId, userName, message, history, language, onToken, onStatus });
+    : runTools({ userId, userName, message, history, language, onToken, onStatus, proposeAction });
 };
 
 const runRag = async ({ userId, userName, message, history, language, onToken }) => {
@@ -64,7 +66,7 @@ const isToolCallFailure = (err) =>
   err?.error?.code === "tool_use_failed" ||
   /tool call validation failed/i.test(err?.message ?? "");
 
-const runTools = async ({ userId, userName, message, history, language, onToken, onStatus }) => {
+const runTools = async ({ userId, userName, message, history, language, onToken, onStatus, proposeAction }) => {
   const overview = await getDataOverview(userId);
   const messages = buildMessages({ mode: "tools", question: message, history, userName, overview, language });
   const toolCalls = [];
@@ -114,7 +116,7 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
       result.toolCalls.map(async (call) => {
         const { name, arguments: args } = call.function;
         onStatus(TOOL_STATUS[name] ?? "Looking that up…");
-        const { result: output, evidence } = await runTool(name, args, userId);
+        const { result: output, evidence } = await runTool(name, args, userId, { proposeAction });
         console.log(`[chat tool] ${name} ${args} → ${output.error ? `error: ${output.error}` : "ok"}`);
         return { id: call.id, name, args, output, evidence };
       })
@@ -122,7 +124,7 @@ const runTools = async ({ userId, userName, message, history, language, onToken,
 
     for (const { id, name, args, output, evidence } of outputs) {
       toolCalls.push({ name, args, result: output });
-      steps.push(evidence);
+      if (evidence) steps.push(evidence); // propose_* calls look nothing up
       messages.push({ role: "tool", tool_call_id: id, content: JSON.stringify(output) });
     }
   }
