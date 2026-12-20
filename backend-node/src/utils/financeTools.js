@@ -78,6 +78,10 @@ const compactTx = (t) => ({
   merchant: t.merchant,
   category: t.category,
   suspicious: Boolean(t.isSuspicious),
+  ...(t.isSuspicious && t.fraudReasons && {
+    suspicious_reasons: t.fraudReasons.map((r) => r.text),
+    user_confirmed_fraud: t.fraudReview === "confirmed",
+  }),
 });
 
 // ─── Evidence ("Show your work") ────────────────────────────────────────
@@ -400,7 +404,7 @@ export const TOOL_DEFINITIONS = [
   ),
   fn(
     "list_transactions",
-    "List individual transactions with filters and sorting. Use for 'last N transactions', 'largest purchase', 'suspicious transactions', 'payments to X'.",
+    "List individual transactions with filters and sorting. Use for 'last N transactions', 'largest purchase', 'suspicious transactions' and why they were flagged, 'payments to X'.",
     {
       from: dateProp("First day, inclusive, optional"),
       to: dateProp("Last day, inclusive, optional"),

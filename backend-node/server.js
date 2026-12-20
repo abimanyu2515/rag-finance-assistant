@@ -9,6 +9,7 @@ import conversationRoutes from './src/routes/conversationRoutes.js'
 import transactionRoutes from './src/routes/transactionRoutes.js';
 import plaidRoutes from './src/routes/plaidRoutes.js';
 import voiceRoutes from './src/routes/voiceRoutes.js';
+import fraudRoutes from './src/routes/fraudRoutes.js';
 
 dotenv.config();
 connectDB();
@@ -26,6 +27,7 @@ app.use('/api/conversations', conversationRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/plaid', plaidRoutes);
 app.use('/api/voice', voiceRoutes);
+app.use('/api/fraud', fraudRoutes);
 
 app.listen(process.env.PORT, () => {
   console.log("Server running");

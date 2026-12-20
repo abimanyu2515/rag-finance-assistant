@@ -6,29 +6,30 @@ import type { Transaction } from '@/types/transaction'
 const ROW_OPACITY = ['opacity-100', 'opacity-100', 'opacity-60', 'opacity-35']
 
 const FraudAlertsCard = ({ transactions }: { transactions: Transaction[] }) => {
-  const flagged = transactions.filter(t => t.isSuspicious)
+  const flagged = transactions.filter(t => t.isSuspicious && t.fraudReview !== 'confirmed')
 
   return (
     <DashboardCard
       title='Fraud Alerts'
-      subtitle={flagged.length === 0 ? 'No suspicious activity' : `${flagged.length} need attention`}
-      action={{ label: 'See all', href: '/transactions' }}
+      subtitle={flagged.length === 0 ? 'Nothing to review' : `${flagged.length} to review`}
+      action={{ label: 'See all', href: '/fraud-detection' }}
     >
       {flagged.length === 0 ? (
         <div className='flex flex-1 items-center justify-center mt-5 rounded-lg bg-control py-8 text-sm text-pos'>
-          All transactions look normal
+          No unusual payments to review
         </div>
       ) : (
         <ul className='mt-5 space-y-2'>
           {flagged.slice(0, 4).map((tx, i) => (
-            <li key={tx._id} className={`flex gap-1.5 text-sm ${ROW_OPACITY[i]}`}>
-              <div className='flex flex-1 items-center gap-4 min-w-0 bg-control rounded-md px-3 py-2.5'>
+            <li key={tx._id} className={`text-sm bg-control rounded-md px-3 py-2.5 ${ROW_OPACITY[i]}`}>
+              <div className='flex items-center gap-3'>
                 <span className='text-ink-muted shrink-0'>{fmtDayMonth(tx.timestamp)}</span>
-                <span className='truncate'>{tx.merchant || 'Unknown'}</span>
+                <span className='flex-1 truncate'>{tx.merchant || 'Unknown'}</span>
+                <span className='text-neg shrink-0'>{tx.type === 'debit' ? '-' : '+'}{fmt(tx.amount)}</span>
               </div>
-              <div className='bg-control rounded-md px-3 py-2.5 text-neg shrink-0'>
-                {tx.type === 'debit' ? '-' : '+'}{fmt(tx.amount)}
-              </div>
+              {tx.fraudReasons?.[0] && (
+                <p className='mt-1 text-xs text-ink-muted first-letter:uppercase'>{tx.fraudReasons[0].text}</p>
+              )}
             </li>
           ))}
         </ul>

@@ -8,6 +8,9 @@ type Props = {
   emptyText?: string
 }
 
+const statusOf = (tx: Transaction) =>
+  !tx.isSuspicious ? 'Normal' : tx.fraudReview === 'confirmed' ? 'Confirmed fraud' : 'Suspicious'
+
 const TransactionsTable = ({ transactions, detailed = false, emptyText = 'No transactions in this period' }: Props) => {
   const cols = detailed ? 5 : 4
   const formatDate = (ts: string) =>
@@ -50,7 +53,7 @@ const TransactionsTable = ({ transactions, detailed = false, emptyText = 'No tra
                         <span className='text-ink-2 wrap-break-word'>{name}</span>
                         {tx.isSuspicious && (
                           <span className={`text-[10px] text-neg bg-neg/10 rounded px-1.5 py-0.5 ${detailed ? 'md:hidden' : ''}`}>
-                            Suspicious
+                            {statusOf(tx)}
                           </span>
                         )}
                       </div>
@@ -64,10 +67,10 @@ const TransactionsTable = ({ transactions, detailed = false, emptyText = 'No tra
                 <td className='hidden sm:table-cell py-3 pr-3'>{tx.category || '—'}</td>
                 {detailed && (
                   <td className='hidden md:table-cell py-3'>
-                    <span className={`text-xs rounded px-2 py-0.5 ${
+                    <span className={`text-xs whitespace-nowrap rounded px-2 py-0.5 ${
                       tx.isSuspicious ? 'text-neg bg-neg/10' : 'text-pos bg-pos/10'
                     }`}>
-                      {tx.isSuspicious ? 'Suspicious' : 'Normal'}
+                      {statusOf(tx)}
                     </span>
                   </td>
                 )}

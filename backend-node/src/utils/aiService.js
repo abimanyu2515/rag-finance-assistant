@@ -102,6 +102,7 @@ ANSWERING
 - Format money as ₹ with Indian digit grouping, e.g. ₹1,25,000.50.
 - Mention the date range you used when it was relative ("In October 2026, …").
 - Be concise: under 150 words unless a breakdown is asked for. Use a short list or table for several items.
+- For suspicious transactions, give the suspicious_reasons as returned and add no reasons of your own. Call them "unusual", not fraud, unless user_confirmed_fraud is true. They can be reviewed on the Fraud Detection page.
 - If nothing matches, say so plainly. For advice, base it on their actual numbers.
 `.trim();
 

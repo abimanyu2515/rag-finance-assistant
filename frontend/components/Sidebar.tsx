@@ -1,8 +1,8 @@
 'use client';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { LayoutDashboard, Receipt, MessageSquare, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { LayoutDashboard, Receipt, MessageSquare, Shield, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useSidebar } from '@/contexts/SidebarContext';
 import ChatHistory from './ChatHistory';
 import { Conversation } from '@/types/chat';
@@ -30,11 +30,11 @@ const Sidebar = () => {
   const navItems: NavItem[] = [
     { name: 'Dashboard', icon: <LayoutDashboard size={20} />, href: '/dashboard' },
     { name: 'Transactions', icon: <Receipt size={20} />, href: '/transactions' },
-    // { name: 'Fraud Detection', icon: <Shield size={20} />, href: '/fraud-detection' },
+    { name: 'Fraud Detection', icon: <Shield size={20} />, href: '/fraud-detection' },
     { name: 'AI Assistant', icon: <MessageSquare size={20} />, href: '/ai-assistant' },
   ];
 
-  const loadConversations = async () => {
+  const loadConversations = useCallback(async () => {
     if (!ACCESS_TOKEN) return;
 
     setLoadingConversations(true);
@@ -51,7 +51,7 @@ const Sidebar = () => {
     } finally {
       setLoadingConversations(false);
     }
-  };
+  }, [ACCESS_TOKEN]);
 
   const deleteConversation = async (conversationId: string) => {
     if (!ACCESS_TOKEN) return;
@@ -77,9 +77,10 @@ const Sidebar = () => {
 
   useEffect(() => {
     if (pathname === '/ai-assistant') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-navigate; only the loading flag is set before the await
       loadConversations();
     }
-  }, [pathname, ACCESS_TOKEN]);
+  }, [pathname, loadConversations]);
 
   useEffect(() => {
     const handleRefresh = () => {
@@ -89,7 +90,7 @@ const Sidebar = () => {
     };
     window.addEventListener('ai-chat:refresh-conversations', handleRefresh);
     return () => window.removeEventListener('ai-chat:refresh-conversations', handleRefresh);
-  }, [pathname, ACCESS_TOKEN]);
+  }, [pathname, loadConversations]);
 
   // Visibility helpers (literal class strings so Tailwind can see them).
   // Labels show below lg only while the drawer is open; at lg they follow isCollapsed.

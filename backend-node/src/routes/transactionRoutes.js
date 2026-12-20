@@ -3,6 +3,7 @@ import { deleteTransactionsBySource, findTransactionsByUser } from "../models/Tr
 import { protect } from "../middleware/authMiddleware.js";
 import { DEMO_PERSONAS, generateDemoTransactions } from "../services/demoData.js";
 import { findEvidenceTransactions } from "../services/evidence.js";
+import { scoreUser } from "../services/fraud/scoreUser.js";
 import { importTransactions } from "../services/importTransactions.js";
 import { removeItems } from "../services/plaid.js";
 import { ToolArgError } from "../utils/toolArgs.js";
@@ -59,6 +60,8 @@ router.delete("/", protect, async (req, res) => {
     try {
         if (source === "plaid") await removeItems(req.user.id);
         const deleted = await deleteTransactionsBySource(req.user.id, source);
+        // What is normal for the remaining rows has changed. The delete itself is done, so don't fail it.
+        await scoreUser(req.user.id).catch((e) => console.error("Fraud scoring after delete failed:", e.message));
         res.json({ deleted });
     } catch (err) {
         console.error("Error deleting transactions:", err);

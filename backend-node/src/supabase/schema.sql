@@ -34,8 +34,15 @@ create table if not exists public.transactions (
   merchant      text,
   name          text,
   type          text not null check (type in ('credit', 'debit')),
-  is_suspicious boolean not null default false,
+  is_suspicious boolean not null default false,  -- live flag: open or confirmed alert
   timestamp     timestamptz not null default now(),
+
+  -- Fraud detection (services/fraud/). Reasons are set only on alerts:
+  -- [{ code, text, contribution }]. The review is the user's verdict.
+  fraud_score       real,
+  fraud_reasons     jsonb,
+  fraud_review      text check (fraud_review in ('confirmed', 'dismissed')),
+  fraud_reviewed_at timestamptz,
 
   -- Embedding lives directly on the row — no more separate vector DB,
   -- no more mongoId <-> Qdrant point-id cross-referencing.
@@ -53,6 +60,10 @@ create table if not exists public.transactions (
 
 create index if not exists idx_transactions_user_id on public.transactions (user_id);
 create index if not exists idx_transactions_user_timestamp on public.transactions (user_id, "timestamp" desc);
+
+create index if not exists idx_transactions_fraud_alerts
+  on public.transactions (user_id, "timestamp" desc)
+  where fraud_reasons is not null;
 
 -- ANN index for cosine similarity search (HNSW — good recall/speed tradeoff).
 -- Build this AFTER you've ingested a meaningful number of rows for best results;
@@ -221,6 +232,34 @@ as $$
 $$;
 
 
+-- 7c. Save fraud scores (services/fraud/scoreUser.js) --------------------------
+-- One bulk update instead of a request per row. Rows the user already reviewed
+-- and rows that did not change are left alone. Backend only.
+-- p_rows: [{ id, score, reasons }], reasons null = not an alert.
+create or replace function public.apply_fraud_scores(p_user_id uuid, p_rows jsonb)
+returns void
+language sql
+set search_path = ''
+as $$
+  update public.transactions t
+  set fraud_score   = r.score,
+      fraud_reasons = r.reasons,
+      is_suspicious = r.reasons is not null
+  from (
+    select x.id, x.score, nullif(x.reasons, 'null'::jsonb) as reasons
+    from jsonb_to_recordset(p_rows) as x(id uuid, score real, reasons jsonb)
+  ) r
+  where t.id = r.id
+    and t.user_id = p_user_id
+    and t.fraud_review is null
+    and (t.fraud_score, t.fraud_reasons, t.is_suspicious)
+        is distinct from (r.score, r.reasons, r.reasons is not null);
+$$;
+
+revoke execute on function public.apply_fraud_scores(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.apply_fraud_scores(uuid, jsonb) to service_role;
+
+
 -- 8. Row Level Security --------------------------------------------------------
 -- Since the backend uses the Supabase service-role key (server-side, trusted),
 -- RLS is a defense-in-depth layer, not the primary access control — the
@@ -279,3 +318,21 @@ create policy "Users can view their own messages"
 -- Paste into the Supabase SQL editor once; safe to re-run.
 -- ============================================================================
 -- alter table public.messages add column if not exists evidence jsonb;
+
+
+-- ============================================================================
+-- Migration for databases created before fraud detection existed.
+-- Paste into the Supabase SQL editor once; safe to re-run. Run it BEFORE
+-- starting the backend, whose queries read these columns.
+-- ============================================================================
+-- alter table public.transactions
+--   add column if not exists fraud_score real,
+--   add column if not exists fraud_reasons jsonb,
+--   add column if not exists fraud_review text check (fraud_review in ('confirmed', 'dismissed')),
+--   add column if not exists fraud_reviewed_at timestamptz;
+--
+-- create index if not exists idx_transactions_fraud_alerts
+--   on public.transactions (user_id, "timestamp" desc)
+--   where fraud_reasons is not null;
+--
+-- (then run section 7c above to create public.apply_fraud_scores)

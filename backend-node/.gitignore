@@ -36,3 +36,6 @@ Thumbs.db
 REINGEST_GUIDE.md
 STREAMING_GUIDE.md
 SUPABASE_MIGRATION_GUIDE.md
+
+# Downloaded evaluation datasets
+eval/data/
