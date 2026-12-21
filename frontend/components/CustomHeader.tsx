@@ -6,6 +6,7 @@ import { Bell, LogOut, Menu, Search } from 'lucide-react'
 import { useSidebar } from '@/contexts/SidebarContext'
 import { signOut, useSession } from 'next-auth/react'
 import ThemeToggle from '@/components/ThemeToggle'
+import LanguageSelect from '@/components/LanguageSelect'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
@@ -49,6 +50,7 @@ const CustomHeader = ({ title }: { title: string }) => {
             <Link href='/fraud-detection' className={`${tile} w-10 max-sm:hidden`} aria-label='Fraud alerts' title='Fraud alerts'>
               <Bell size={18} />
             </Link>
+            <LanguageSelect />
             <ThemeToggle />
 
             <DropdownMenu>

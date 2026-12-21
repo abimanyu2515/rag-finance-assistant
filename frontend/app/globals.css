@@ -72,6 +72,9 @@
   --color-forest: var(--app-forest);
   --color-peach: var(--app-peach);
   --color-peach-ink: var(--app-peach-ink);
+  --color-scenario-1: var(--app-scenario-1);
+  --color-scenario-2: var(--app-scenario-2);
+  --color-scenario-3: var(--app-scenario-3);
 }
 
 :root {
@@ -101,6 +104,10 @@
   --app-sun: #f2dc2e;
   --app-forest: #3f7d20;
   --app-hatch: rgb(255 255 255 / 0.28);
+  /* Cash flow "what if" lines, apart from the green forecast and the ink actual line */
+  --app-scenario-1: #6d4aff;
+  --app-scenario-2: #c2410c;
+  --app-scenario-3: #0e7490;
   color-scheme: light;
 }
 
@@ -131,6 +138,9 @@
   --app-sun: #f0dc3c;
   --app-forest: #4c8f28;
   --app-hatch: rgb(0 0 0 / 0.16);
+  --app-scenario-1: #a996ff;
+  --app-scenario-2: #fb923c;
+  --app-scenario-3: #22c3dd;
   color-scheme: dark;
 }
 
@@ -141,6 +151,32 @@
 
 body {
   font-family: var(--font-jakarta), sans-serif;
+}
+
+/* Google Translate (components/GoogleTranslate.tsx). Hide the bar Google adds to the top of the
+   page while a translation is on (LanguageSelect is the only control), and undo the inline
+   `top` it puts on <body> to make room for it. */
+body > .skiptranslate,
+iframe.goog-te-banner-frame,
+iframe.VIpgJd-ZVi9od-ORHb-OEVmcd {
+  display: none !important;
+}
+
+body {
+  top: 0 !important;
+}
+
+/* Hover tooltip and highlight Google adds to translated text */
+#goog-gt-tt,
+.goog-te-balloon-frame,
+.VIpgJd-yAWNEb-L7lbkb {
+  display: none !important;
+}
+
+.goog-text-highlight,
+.VIpgJd-yAWNEb-VIpgJd-fmcmS-sn54Q {
+  background: none !important;
+  box-shadow: none !important;
 }
 
 .custom-scrollbar::-webkit-scrollbar {

@@ -47,8 +47,22 @@ const describeTotals = ({ totals }: EvidenceFigure) =>
 
 type FigureProps = { figure: EvidenceFigure; label: string; accessToken: string }
 
+// A figure with nothing to open: totals only
+const StaticRow = ({ figure, label }: { figure: EvidenceFigure; label: string }) => (
+  <li className='border-t border-dashed border-line flex items-center gap-2 py-2 pl-5.5 text-ink-2'>
+    <span className='min-w-0 flex-1 wrap-break-word'>{label}</span>
+    <span className='text-right'>
+      <span className='block tabular-nums'>{describeTotals(figure)}</span>
+      <span className='block text-[11px] text-ink-subtle'>{fmtCount(figure.count)}</span>
+    </span>
+  </li>
+)
+
 // One figure that opens into the transactions it was computed from
-const FigureRow = ({ figure, label, accessToken }: FigureProps) => {
+const FigureRow = (props: FigureProps) =>
+  props.figure.query ? <OpenableRow {...props} /> : <StaticRow figure={props.figure} label={props.label} />
+
+const OpenableRow = ({ figure, label, accessToken }: FigureProps) => {
   const panelId = useId()
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<Transaction[]>([])
@@ -60,7 +74,7 @@ const FigureRow = ({ figure, label, accessToken }: FigureProps) => {
     setLoading(true)
     setFailed(false)
     try {
-      const params = new URLSearchParams(Object.entries(figure.query).map(([k, v]) => [k, String(v)]))
+      const params = new URLSearchParams(Object.entries(figure.query ?? {}).map(([k, v]) => [k, String(v)]))
       params.set('offset', String(rows.length))
       const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/transactions/evidence?${params}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -164,7 +178,11 @@ const Section = ({ section, accessToken }: { section: EvidenceSection; accessTok
           {groups.map(g => (
             <FigureRow key={g.label} figure={g} label={fmtLabel(g.label ?? '')} accessToken={accessToken} />
           ))}
-          <FigureRow figure={section} label={groups.length ? 'All in this range' : 'Transactions'} accessToken={accessToken} />
+          <FigureRow
+            figure={section}
+            label={!section.query && section.label ? section.label : groups.length ? 'All in this range' : 'Transactions'}
+            accessToken={accessToken}
+          />
         </ul>
       )}
     </div>

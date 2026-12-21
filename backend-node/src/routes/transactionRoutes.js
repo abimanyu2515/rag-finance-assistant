@@ -1,7 +1,8 @@
 import express from "express";
 import { deleteTransactionsBySource, findTransactionsByUser } from "../models/Transactions.js";
 import { protect } from "../middleware/authMiddleware.js";
-import { DEMO_PERSONAS, generateDemoTransactions } from "../services/demoData.js";
+import { saveBalanceIfMissing } from "../models/CashFlow.js";
+import { DEMO_PERSONAS, demoStartingBalance, generateDemoTransactions } from "../services/demoData.js";
 import { findEvidenceTransactions } from "../services/evidence.js";
 import { scoreUser } from "../services/fraud/scoreUser.js";
 import { importTransactions } from "../services/importTransactions.js";
@@ -44,7 +45,19 @@ router.post("/demo", protect, async (req, res) => {
     }
     try {
         const txs = generateDemoTransactions({ persona, months });
-        res.json(await importTransactions(req.user.id, "demo", txs));
+        const result = await importTransactions(req.user.id, "demo", txs);
+        // A starting balance for the cash flow forecast, only when none is saved.
+        // Not fatal: the Cash Flow page asks for one if this fails.
+        let balanceSaved = false;
+        try {
+            const newest = txs.reduce((max, t) => (t.timestamp > max ? t.timestamp : max), "");
+            const now = new Date().toISOString();
+            const asOf = newest && Date.parse(newest) > Date.parse(now) ? newest : now;
+            balanceSaved = await saveBalanceIfMissing(req.user.id, demoStartingBalance(persona), asOf);
+        } catch (e) {
+            console.error("Saving the demo starting balance failed:", e.message);
+        }
+        res.json({ ...result, balanceSaved });
     } catch (err) {
         console.error("Error loading demo data:", err);
         res.status(500).json({ error: "Failed to load demo data" });

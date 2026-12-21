@@ -240,3 +240,39 @@ export const reviewFraudAlert = async (userId, id, review, { onlyOpen = false } 
   if (error) throw error;
   return data && fromRow(data);
 };
+
+// ─── Cash flow forecast (services/cashflow/) ────────────────────────────
+
+/** Every row of the user from `since` (a timestamp) on, oldest first, paged past PostgREST's cap. */
+export const findTransactionsSince = async (userId, since) => {
+  const rows = [];
+  for (;;) {
+    const { data, error } = await supabase
+      .from("transactions")
+      .select(COLUMNS)
+      .eq("user_id", userId)
+      .gte("timestamp", since)
+      .order("timestamp")
+      .order("id")
+      .range(rows.length, rows.length + PAGE - 1);
+
+    if (error) throw error;
+    rows.push(...data.map(fromRow));
+    if (data.length < PAGE) return rows;
+  }
+};
+
+/** Timestamp of the user's earliest usable (not flagged) transaction, or null. */
+export const findEarliestUsableTimestamp = async (userId) => {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("timestamp")
+    .eq("user_id", userId)
+    .eq("is_suspicious", false)
+    .order("timestamp")
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data?.timestamp ?? null;
+};

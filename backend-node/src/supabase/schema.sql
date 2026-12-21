@@ -403,6 +403,31 @@ alter table public.goal_contributions enable row level security;
 alter table public.agent_actions enable row level security;
 
 
+-- 10. Cash flow forecast (services/cashflow/) ---------------------------------
+-- Only two things are stored: the balance the user typed (rolled forward by
+-- the transactions after as_of) and the recurring series they chose to hide.
+-- Series, forecasts and purchase scenarios are derived on every request.
+
+create table if not exists public.cash_balances (
+  user_id     uuid primary key references public.users(id) on delete cascade,
+  amount      numeric(14, 2) not null check (abs(amount) <= 10000000),
+  as_of       timestamptz not null,
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.recurring_ignores (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.users(id) on delete cascade,
+  series_key  text not null check (series_key ~ '^(debit|credit):[a-z ]{1,80}$'),
+  label       text not null check (char_length(label) <= 120),
+  created_at  timestamptz not null default now(),
+  constraint uq_recurring_ignores_user_key unique (user_id, series_key)
+);
+
+alter table public.cash_balances enable row level security;
+alter table public.recurring_ignores enable row level security;
+
+
 -- ============================================================================
 -- Migration for databases created before transaction imports existed.
 -- Paste into the Supabase SQL editor once; safe to re-run.
@@ -451,4 +476,11 @@ alter table public.agent_actions enable row level security;
 -- existed. Paste section 9 above into the Supabase SQL editor once; it is safe
 -- to re-run. Run it before starting the backend: opening a conversation reads
 -- public.agent_actions. Needs Postgres 15+ (unique nulls not distinct).
+-- ============================================================================
+
+
+-- ============================================================================
+-- Migration for databases created before the cash flow forecast existed.
+-- Paste section 10 above into the Supabase SQL editor once; it is safe to
+-- re-run. Run it before using the Cash Flow page or the cash flow chat tools.
 -- ============================================================================

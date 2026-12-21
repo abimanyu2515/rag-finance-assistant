@@ -12,6 +12,7 @@ import voiceRoutes from './src/routes/voiceRoutes.js';
 import fraudRoutes from './src/routes/fraudRoutes.js';
 import actionRoutes from './src/routes/actionRoutes.js';
 import { budgetRouter, goalRouter } from './src/routes/budgetRoutes.js';
+import cashflowRoutes from './src/routes/cashflowRoutes.js';
 
 dotenv.config();
 connectDB();
@@ -33,6 +34,7 @@ app.use('/api/fraud', fraudRoutes);
 app.use('/api/actions', actionRoutes);
 app.use('/api/budgets', budgetRouter);
 app.use('/api/goals', goalRouter);
+app.use('/api/cashflow', cashflowRoutes);
 
 app.listen(process.env.PORT, () => {
   console.log("Server running");

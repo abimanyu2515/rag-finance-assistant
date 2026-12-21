@@ -34,6 +34,10 @@ const EXTRA = [
   { tool: "search_transactions", args: { query: "streaming services" } },
   { tool: "budget_status", args: {} }, // each budget's spent opens its transactions (needs budgets set)
   { tool: "goal_status", args: {} }, // no figures, only a note
+  // Cash flow: each regular payment opens its transactions. An explicit balance,
+  // so the check never passes on an empty needs_balance result.
+  { tool: "cash_flow_forecast", args: { balance: 50000 } },
+  { tool: "simulate_purchase", args: { price: 60000, mode: "emi", tenure_months: 12, balance: 50000 } },
 ];
 
 const loadAll = async (userId, query) => {
@@ -48,7 +52,8 @@ const loadAll = async (userId, query) => {
 };
 
 const checkFigure = async (userId, figure) => {
-  if (figure.count === 0) return [];
+  // No query: a totals only figure the panel can't open (cash flow everyday spending)
+  if (figure.count === 0 || !figure.query) return [];
   const rows = await loadAll(userId, figure.query);
   const problems = [];
   if (new Set(rows.map((r) => r._id)).size !== rows.length) problems.push("duplicate rows across pages");

@@ -1,5 +1,5 @@
 {
-  "_readme": "Eval set for scripts/evalChat.js. Written for the young_professional demo persona (6 months). {{placeholders}} are resolved to IST dates at run time. truth = a tool call whose result is the ground truth. expect.numbers / expect.texts = paths into that result that must appear in the answer (arr[key=value] picks an item, arr[0] by index). No expect = graded by hand. Optional \"language\" (e.g. \"ta-IN\") is passed to runChat like voice input; those questions expect only numbers, since names may be translated. Action questions use expect.action = {type, params} (no truth): they pass when that card was proposed. Every other question also checks that no card was proposed.",
+  "_readme": "Eval set for scripts/evalChat.js. Written for the young_professional demo persona (6 months). {{placeholders}} are resolved to IST dates at run time. truth = a tool call whose result is the ground truth. expect.numbers / expect.texts = paths into that result that must appear in the answer (arr[key=value] picks an item, arr[0] by index). No expect = graded by hand. Optional \"language\" (e.g. \"ta-IN\") is passed to runChat like voice input; those questions expect only numbers, since names may be translated. Cash flow questions (kind cashflow) need a saved balance: reload demo data after the cash flow migration so one is saved. Action questions use expect.action = {type, params} (no truth): they pass when that card was proposed. Every other question also checks that no card was proposed.",
   "questions": [
     {
       "id": 1,
@@ -201,6 +201,35 @@
       "kind": "action",
       "question": "Change my shopping budget to ₹8,000 a month",
       "expect": { "action": { "type": "budget_set", "params": { "category": "Shopping", "amount": 8000 } } }
+    },
+    {
+      "id": 35,
+      "kind": "cashflow",
+      "question": "How much money will I have at the end of this month?",
+      "truth": { "tool": "cash_flow_forecast", "args": {} },
+      "expect": { "numbers": ["month_end.expected"] }
+    },
+    {
+      "id": 36,
+      "kind": "cashflow",
+      "question": "Can I afford a ₹60,000 phone on 12 month EMI?",
+      "truth": { "tool": "simulate_purchase", "args": { "price": 60000, "mode": "emi", "tenure_months": 12 } },
+      "expect": { "numbers": ["monthly_instalment", "lowest.balance"] }
+    },
+    {
+      "id": 37,
+      "kind": "cashflow",
+      "question": "If I buy a ₹40,000 laptop today and pay in full, what is the lowest my balance will go?",
+      "truth": { "tool": "simulate_purchase", "args": { "price": 40000, "mode": "one_time" } },
+      "expect": { "numbers": ["lowest.balance"] }
+    },
+    {
+      "id": 38,
+      "kind": "cashflow",
+      "language": "hi-IN",
+      "question": "क्या मैं ₹60,000 का फ़ोन 12 महीने की EMI पर ले सकता हूँ?",
+      "truth": { "tool": "simulate_purchase", "args": { "price": 60000, "mode": "emi", "tenure_months": 12 } },
+      "expect": { "numbers": ["monthly_instalment"] }
     }
   ]
 }
