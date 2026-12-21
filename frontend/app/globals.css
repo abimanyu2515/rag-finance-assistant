@@ -72,6 +72,9 @@
   --color-forest: var(--app-forest);
   --color-peach: var(--app-peach);
   --color-peach-ink: var(--app-peach-ink);
+  --color-scenario-1: var(--app-scenario-1);
+  --color-scenario-2: var(--app-scenario-2);
+  --color-scenario-3: var(--app-scenario-3);
 }
 
 :root {
@@ -101,6 +104,10 @@
   --app-sun: #f2dc2e;
   --app-forest: #3f7d20;
   --app-hatch: rgb(255 255 255 / 0.28);
+  /* Cash flow "what if" lines, apart from the green forecast and the ink actual line */
+  --app-scenario-1: #6d4aff;
+  --app-scenario-2: #c2410c;
+  --app-scenario-3: #0e7490;
   color-scheme: light;
 }
 
@@ -131,6 +138,9 @@
   --app-sun: #f0dc3c;
   --app-forest: #4c8f28;
   --app-hatch: rgb(0 0 0 / 0.16);
+  --app-scenario-1: #a996ff;
+  --app-scenario-2: #fb923c;
+  --app-scenario-3: #22c3dd;
   color-scheme: dark;
 }
 

@@ -1,4 +1,5 @@
 import { makeRng } from "./fraud/isolationForest.js";
+import { seriesKey } from "./cashflow/recurring.js";
 
 /**
  * Synthetic INR transaction generator for demo accounts.
@@ -7,8 +8,9 @@ import { makeRng } from "./fraud/isolationForest.js";
  * same "Load demo data" click twice produces the same external_ids and the
  * second import is a no-op.
  *
- * `isFraud` / `fraudType` are the ground truth for src/scripts/evalFraud.js.
- * The import ignores them: the app only shows what the detector finds.
+ * `isFraud` / `fraudType` are the ground truth for src/scripts/evalFraud.js, and
+ * `isRecurring` / `recurringKey` for src/scripts/evalForecast.js. The import
+ * ignores them: the app only shows what its detectors find.
  */
 
 const VARIABLE_POOLS = {
@@ -81,6 +83,15 @@ const PERSONAS = {
 
 export const DEMO_PERSONAS = Object.keys(PERSONAS);
 
+const monthlyIncomeOf = (profile) => profile.recurring.find((r) => r.category === "Income").amount[0];
+
+/** Starting bank balance saved with a demo load: 1.5 × the persona's monthly income. */
+export const demoStartingBalance = (persona) => {
+  const profile = PERSONAS[persona];
+  if (!profile) throw new Error(`Unknown persona "${persona}". Use one of: ${DEMO_PERSONAS.join(", ")}`);
+  return 1.5 * monthlyIncomeOf(profile);
+};
+
 const UNKNOWN_MERCHANTS = ["QPAY*XZ8812", "UNKNWN MERCHANT 4471", "GiftCardHub Online", "FASTCASH*TRF 0093"];
 const FOREIGN_MERCHANTS = ["AliExpress (USD)", "Booking.com (EUR)", "Shein Global (USD)", "Unknown Merchant Lagos (USD)"];
 const TESTING_MERCHANTS = ["WEBPAY*TEST 220", "DGTL*SVC 7781", "PAYU*9931X", "MICROPAY 5520"];
@@ -112,7 +123,7 @@ export const generateDemoTransactions = ({ persona = "young_professional", month
   const pick = (arr) => arr[Math.floor(rng() * arr.length)];
   const roundAmt = (n) => (n >= 1000 ? Math.round(n) : Math.round(n * 100) / 100);
 
-  const monthlyIncome = profile.recurring.find((r) => r.category === "Income").amount[0];
+  const monthlyIncome = monthlyIncomeOf(profile);
   const categories = Object.entries(profile.weights);
   const totalWeight = categories.reduce((s, [, w]) => s + w, 0);
   const pickCategory = () => {
@@ -129,15 +140,18 @@ export const generateDemoTransactions = ({ persona = "young_professional", month
     new Date(day.getTime() + (hour * 60 + minute) * MINUTE + int(0, 59) * 1000 - IST_OFFSET);
 
   const txs = [];
-  const add = (type, merchant, category, amount, timestamp) =>
-    txs.push({ type, merchant, category, amount: roundAmt(amount), timestamp, isFraud: false });
+  const add = (type, merchant, category, amount, timestamp, recurring = false) =>
+    txs.push({
+      type, merchant, category, amount: roundAmt(amount), timestamp, isFraud: false,
+      isRecurring: recurring, recurringKey: recurring ? seriesKey(type, merchant) : null,
+    });
 
   for (let day = start; day <= today; day = new Date(day.getTime() + DAY)) {
     const monthIndex = (day.getUTCFullYear() - start.getUTCFullYear()) * 12 + day.getUTCMonth() - start.getUTCMonth();
     const drift = 1 + 0.03 * monthIndex; // spending creeps up slowly
 
     for (const r of profile.recurring) {
-      if (day.getUTCDate() === r.day) add(r.type, r.merchant, r.category, between(r.amount[0], r.amount[1]), at(day, int(9, 11)));
+      if (day.getUTCDate() === r.day) add(r.type, r.merchant, r.category, between(r.amount[0], r.amount[1]), at(day, int(9, 11)), true);
     }
 
     const weekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
@@ -169,7 +183,7 @@ export const generateDemoTransactions = ({ persona = "young_professional", month
   const debits = txs.filter((t) => t.type === "debit" && t.category !== "Rent");
   const dayOf = (t) => new Date(Math.floor((t.timestamp.getTime() + IST_OFFSET) / DAY) * DAY);
   const addFraud = (fraudType, merchant, category, amount, timestamp) =>
-    txs.push({ type: "debit", merchant, category, amount: roundAmt(amount), timestamp, isFraud: true, fraudType });
+    txs.push({ type: "debit", merchant, category, amount: roundAmt(amount), timestamp, isFraud: true, fraudType, isRecurring: false, recurringKey: null });
 
   const kinds = [
     // large payment to an unknown merchant in the middle of the night

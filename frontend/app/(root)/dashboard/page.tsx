@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react'
 import PageShell from '@/components/PageShell'
 import BalanceOverviewCard from '@/components/dashboard/BalanceOverviewCard'
 import BudgetTipCard from '@/components/dashboard/BudgetTipCard'
+import CashFlowCard from '@/components/dashboard/CashFlowCard'
 import CostAnalysisCard from '@/components/dashboard/CostAnalysisCard'
 import FinancialHealthCard from '@/components/dashboard/FinancialHealthCard'
 import FraudAlerts from '@/components/dashboard/FraudAlerts'
@@ -52,6 +53,7 @@ const Dashboard = () => {
           <QuickActionsCard goals={goals} goalsError={budgetsError} name={session?.user?.name}>
             <FraudAlerts transactions={filtered} />
           </QuickActionsCard>
+          <CashFlowCard />
           <RecentTransactionsCard
             transactions={filtered}
             className='xl:flex-1'

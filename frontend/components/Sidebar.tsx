@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeftRight, LayoutDashboard, PiggyBank, ShieldAlert, ChevronsLeft, ChevronsRight, Sparkles, X } from 'lucide-react';
+import { ArrowLeftRight, ChartSpline, LayoutDashboard, PiggyBank, ShieldAlert, ChevronsLeft, ChevronsRight, Sparkles, X } from 'lucide-react';
 import { useSidebar } from '@/contexts/SidebarContext';
 import ChatHistory from './ChatHistory';
 import { Conversation } from '@/types/chat';
@@ -36,6 +36,7 @@ const Sidebar = () => {
     { name: 'Transactions', icon: <ArrowLeftRight {...duotone} />, href: '/transactions' },
     { name: 'Fraud Detection', icon: <ShieldAlert {...duotone} />, href: '/fraud-detection' },
     { name: 'Budgets & Goals', icon: <PiggyBank {...duotone} />, href: '/budgets' },
+    { name: 'Cash Flow', icon: <ChartSpline {...duotone} />, href: '/cash-flow' },
     { name: 'AI Assistant', icon: <Sparkles {...duotone} />, href: '/ai-assistant' },
   ];
 

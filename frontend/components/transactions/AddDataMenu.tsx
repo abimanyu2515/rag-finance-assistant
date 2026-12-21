@@ -11,7 +11,7 @@ import {
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/ConfirmDialog'
 
-type ImportResult = { inserted: number; skipped: number; flagged?: number; fraudError?: string; embedded: number; embedError?: string; pending?: boolean }
+type ImportResult = { inserted: number; skipped: number; flagged?: number; balanceSaved?: boolean; fraudError?: string; embedded: number; embedError?: string; pending?: boolean }
 type PlaidItem = { _id: string; institutionName: string | null }
 
 const PERSONAS = [
@@ -33,6 +33,7 @@ const describe = (title: string, r: ImportResult): Outcome => {
   const parts = [`${r.inserted} added`]
   if (r.skipped) parts.push(`${r.skipped} already imported`)
   if (r.flagged) parts.push(`${r.flagged} flagged as unusual`)
+  if (r.balanceSaved) parts.push('starting balance set for Cash Flow')
   const problems = [
     r.embedError && `Not yet searchable by the assistant: ${r.embedError}`,
     r.fraudError && `Not checked for fraud: ${r.fraudError}`,

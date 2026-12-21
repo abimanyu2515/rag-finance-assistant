@@ -57,8 +57,8 @@ export interface EvidenceFigure {
     totals: Partial<Record<'debit' | 'credit', { total: number; count: number }>>;
     /** Matching transactions when the answer was written */
     count: number;
-    /** Query params for GET /api/transactions/evidence */
-    query: Record<string, string | number | boolean>;
+    /** Query params for GET /api/transactions/evidence; null = a figure that can't be opened (e.g. cash flow everyday spending) */
+    query: Record<string, string | number | boolean> | null;
 }
 
 export interface EvidenceSection extends EvidenceFigure {

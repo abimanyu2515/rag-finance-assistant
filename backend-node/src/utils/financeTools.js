@@ -11,6 +11,8 @@ import {
 import { budgetLabel, budgetStatus, currentMonth, goalStatus } from "../services/actions/status.js";
 import { proposalReply } from "../services/actions/ledger.js";
 import { ActionError } from "../services/actions/errors.js";
+import { cash_flow_forecast, simulate_purchase } from "../services/cashflow/chatTools.js";
+import { TENURES } from "../services/cashflow/simulate.js";
 
 /**
  * Tools the chat model can call (see services/chatAgent.js). All of them read
@@ -385,6 +387,10 @@ const handlers = {
     };
   },
 
+  // Cash flow forecast and "Can I afford this?" (services/cashflow/chatTools.js)
+  cash_flow_forecast,
+  simulate_purchase,
+
   propose_budget: propose(
     (a) => (a.action === "delete" ? "budget_delete" : "budget_set"),
     (a) => ({ category: a.category, amount: a.amount })
@@ -512,6 +518,27 @@ export const TOOL_DEFINITIONS = [
     { name: { type: "string", description: "Goal name, optional (default all goals)" } }
   ),
   fn(
+    "cash_flow_forecast",
+    "The user's projected bank balance: current balance, expected balance at the end of this month with a low to high range, the next regular bills and income, a 6 month outlook, the safety buffer and a verdict. Use for 'how much will I have at the end of the month', 'will I run short'.",
+    {
+      balance: { type: "number", description: "ONLY if the user stated their current bank balance in this conversation: that amount in ₹. Never a guess." },
+    }
+  ),
+  fn(
+    "simulate_purchase",
+    "Tests whether the user can afford a purchase: instalment, total interest, total cost, the lowest balance it leads to and a verdict (green / amber / red) against the safety buffer. Use for 'can I afford X', 'should I buy X on EMI'. When the user compares options, call once per option.",
+    {
+      price: { type: "number", description: "Price in ₹" },
+      mode: { type: "string", enum: ["one_time", "emi"], description: "one_time = paid in full today" },
+      tenure_months: { type: "integer", enum: TENURES, description: "Required when mode is emi" },
+      annual_rate: { type: "number", description: "EMI interest per year in %, 0 to 36. Leave out when not stated (assumed 0, no cost EMI)" },
+      down_payment: { type: "number", description: "₹ paid today, less than the price. Leave out when not stated" },
+      processing_fee: { type: "number", description: "₹ fee paid today. Leave out when not stated" },
+      balance: { type: "number", description: "ONLY if the user stated their current bank balance in this conversation: that amount in ₹. Never a guess." },
+    },
+    ["price", "mode"]
+  ),
+  fn(
     "propose_budget",
     "Propose setting or removing a monthly budget. ONLY when the user asks to create, change or remove a budget. This makes a card the user must approve; nothing changes until then.",
     {
@@ -595,6 +622,8 @@ export const TOOL_STATUS = {
   search_transactions: "Searching your transactions…",
   budget_status: "Checking your budgets…",
   goal_status: "Checking your goals…",
+  cash_flow_forecast: "Forecasting your cash flow…",
+  simulate_purchase: "Checking if you can afford it…",
   propose_budget: "Preparing the change for you to approve…",
   propose_goal: "Preparing the change for you to approve…",
   propose_goal_contribution: "Preparing the change for you to approve…",
@@ -612,6 +641,8 @@ const TOOL_TITLE = {
   search_transactions: "Search by meaning",
   budget_status: "Budgets",
   goal_status: "Savings goals",
+  cash_flow_forecast: "Cash flow forecast",
+  simulate_purchase: "Can I afford this?",
   propose_budget: "Budget change",
   propose_goal: "Goal change",
   propose_goal_contribution: "Goal money",
