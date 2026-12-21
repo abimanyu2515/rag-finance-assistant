@@ -2,6 +2,7 @@
 
 import FooterLink from "@/components/form/FooterLink"
 import InputField from "@/components/form/InputField"
+import SubmitButton from "@/components/form/SubmitButton"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -45,7 +46,7 @@ const SignUp = () => {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Create your account</h1>
+      <h1 className="text-2xl font-bold tracking-tight">Create your account</h1>
       <p className="text-sm text-ink-muted mt-1 mb-8">Then load demo data or connect a sandbox bank.</p>
 
       <form className="w-full flex flex-col gap-4" onSubmit={handleSubmit}>
@@ -71,7 +72,7 @@ const SignUp = () => {
           type="password"
         />
 
-        <button type="submit" disabled={loading} className="h-11 rounded-lg bg-action hover:bg-action-hover text-on-action text-sm font-medium transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70">{loading ? "Creating account…" : "Sign Up"}</button>
+        <SubmitButton disabled={loading}>{loading ? "Creating account…" : "Create account"}</SubmitButton>
 
         <FooterLink text="Already have an account?" linkText="Sign In" href="/sign-in" />
       </form>
