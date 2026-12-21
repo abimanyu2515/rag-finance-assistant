@@ -3,7 +3,7 @@
 This file provides guidance to AI coding agents (Claude Code, Codex, Cursor, and others) when working with code in this repository.
 
 ## Next.js version
-This is Next.js 16.4 — APIs and conventions differ from older versions. Before writing Next.js code, read the relevant guide in node_modules/next/dist/docs/ (e.g. 01-app/02-guides/authentication-with-cache-components.md, 01-app/03-api-reference/). next dev rewrites the block in AGENTS.md; leave it in place.
+This is Next.js 16.5 — APIs and conventions differ from older versions. Before writing Next.js code, read the relevant guide in node_modules/next/dist/docs/ (e.g. 01-app/02-guides/authentication-with-cache-components.md, 01-app/03-api-reference/). next dev rewrites the block in AGENTS.md; leave it in place.
 
 ## Project
 
@@ -24,13 +24,15 @@ Frontend (`cd frontend`):
 - `npm run dev` / `npm run build` / `npm run start`
 - `npm run lint` — ESLint (the only static check in the repo)
 
-`npm test` (in `backend-node`) runs the only unit tests, for the fraud detector. `node src/scripts/evalFraud.js [--sparkov eval/data/fraudTrain.csv]` (no DB, no LLM) measures its precision and recall and writes `eval/fraud-results.md`; run it after changing anything in `services/fraud/` or `demoData.js`, and if the tuning seeds prefer another threshold, update `THRESHOLD` in `detector.js`. Don't tune on the test seeds.
+`npm test` (in `backend-node`) runs the only unit tests, for the fraud detector and the cash flow engine. `node src/scripts/evalFraud.js [--sparkov eval/data/fraudTrain.csv]` (no DB, no LLM) measures its precision and recall and writes `eval/fraud-results.md`; run it after changing anything in `services/fraud/` or `demoData.js`, and if the tuning seeds prefer another threshold, update `THRESHOLD` in `detector.js`. Don't tune on the test seeds.
+
+`node src/scripts/evalForecast.js` (no DB, no LLM) measures the cash flow forecast and writes `eval/forecast-results.md`; see [cashflow/AGENTS.md](backend-node/src/services/cashflow/AGENTS.md).
 
 The chat has an eval instead of tests: `node src/scripts/evalChat.js --email <user> [--modes rag,tools] [--only 1,4]` (in `backend-node`) runs `eval/questions.json` through both chat modes against a user with `young_professional` demo data and writes `eval/results.md` (questions with a `language` field are passed as voice-language turns) (ground truth comes from calling the tools directly).
 
 `node src/scripts/checkEvidence.js --email <user>` (no LLM, read-only) checks that the transactions behind every "Show your work" figure add up to what the tools reported. Run it after changing a tool, `transaction_stats` or `findTransactionsByFilters`.
 
-Ollama must be running with `nomic-embed-text` pulled (`ollama pull nomic-embed-text`). The README still lists `qwen2.5:7b`, but the chat LLM has moved to Groq and that model is no longer used.
+Ollama must be running with `nomic-embed-text` pulled (`ollama pull nomic-embed-text`). The chat LLM runs on Groq, so no local chat model is needed.
 
 ## Environment
 
@@ -41,7 +43,7 @@ The backend must use the Supabase **service_role** key. Auth is the app's own JW
 
 ## Database
 
-Schema lives in `backend-node/src/supabase/schema.sql` (README says `supabase/schema.sql` at the root — that path is stale). It is applied manually in the Supabase SQL editor; there is no migration tooling. Key pieces:
+Schema lives in `backend-node/src/supabase/schema.sql` and is applied manually in the Supabase SQL editor; there is no migration tooling. Key pieces:
 - `transactions.embedding vector(768)` with an HNSW index
 - `match_transactions(p_user_id, p_query_embedding, p_match_count, p_min_score)` RPC — cosine-similarity search scoped to a user
 - `transaction_stats(p_user_id, p_from, p_to, p_group_by, p_type, p_category, p_merchant)` RPC — sums/counts grouped by `none|category|merchant|month` (IST months), used by the chat tools. Without it, tools-mode chat fails.
@@ -49,6 +51,8 @@ Schema lives in `backend-node/src/supabase/schema.sql` (README says `supabase/sc
 - `plaid_items` holds one row per linked bank: encrypted access token + `/transactions/sync` cursor.
 - `messages.evidence` (jsonb, nullable) holds the "Show your work" data of assistant replies. The migration is commented at the bottom of `schema.sql`; until it is applied, replies are saved without it and the backend logs a warning.
 - `transactions.fraud_score`, `fraud_reasons` (jsonb, set only on alerts), `fraud_review` (`confirmed` | `dismissed` | null), `fraud_reviewed_at`, and the `apply_fraud_scores(p_user_id, p_rows)` RPC (bulk save that skips reviewed rows). The migration is commented at the bottom of `schema.sql`; every transaction query reads these columns, so it must be applied before the backend runs. `is_suspicious` is the live flag: an open or confirmed alert.
+- `budgets`, `goals`, `goal_contributions`, `agent_actions` and the `add_goal_contribution` RPC (section 9, safe to re-run): budgets, savings goals and the log of approval cards. Must be applied before the backend runs, and needs Postgres 15+.
+- `cash_balances` (the balance the user typed, with `as_of`) and `recurring_ignores` (section 10, safe to re-run): the only stored parts of the cash flow forecast. Needed by `/api/cashflow` and the cash flow chat tools.
 - `messages` is a separate table; a trigger bumps `conversations.updated_at` on insert. Delete cascades from conversations to messages.
 
 `src/models/*.js` map snake_case rows to a camelCase shape with `_id` (a holdover from the earlier MongoDB version). The frontend and the prompt builder depend on that shape (`_id`, `userId`, `isSuspicious`), so keep the mapping when adding queries. Note `retrieveContext.js` does its own mapping of RPC rows.
@@ -56,16 +60,16 @@ Schema lives in `backend-node/src/supabase/schema.sql` (README says `supabase/sc
 ## Chat / RAG flow
 
 `POST /api/chat` → `src/controllers/chatController.js`, response is an SSE stream:
-1. Load or create the conversation; take the last 4 messages as history; persist the user message.
+1. Load or create the conversation; take the last 6 messages as history, with a line per approval card giving its status (`services/actions/history.js`); persist the user message.
 2. `services/chatAgent.js` `runChat()` (HTTP-free, also used by the eval script) runs the turn in one of two modes (`CHAT_MODE`):
-   - `tools` (default): before the tool rounds, `getDataOverview` (in `financeTools.js`) puts the months and categories the user has data for into the prompt. `utils/financeTools.js` exposes read-only tools to Groq (`totals_for_range`, `spend_by_category`, `top_merchants`, `monthly_totals`, `compare_periods`, `list_transactions`, `search_transactions`). Up to 3 streamed tool rounds, then the answer. `userId` is injected server side, never a tool argument. Tool dates are IST calendar days, `to` inclusive. Bad args return `{error}` to the model rather than throwing.
+   - `tools` (default): before the tool rounds, `getDataOverview` (in `financeTools.js`) puts the months and categories the user has data for into the prompt. `utils/financeTools.js` exposes tools to Groq: read-only ones (`totals_for_range`, `spend_by_category`, `top_merchants`, `monthly_totals`, `compare_periods`, `list_transactions`, `search_transactions`, `budget_status`, `goal_status`, `cash_flow_forecast`, `simulate_purchase`) and `propose_*` ones (`propose_budget`, `propose_goal`, `propose_goal_contribution`, `propose_fraud_review`), which only store a card for the user to approve (see [actions/AGENTS.md](backend-node/src/services/actions/AGENTS.md)). Up to 3 streamed tool rounds, then the answer. `userId` is injected server side, never a tool argument. Tool dates are IST calendar days, `to` inclusive. Bad args return `{error}` to the model rather than throwing.
    - `rag`: the original baseline, kept for comparison: embed the question (Ollama) → `match_transactions` (top 8, min 0.45) + `utils/financialSummary.js` over the latest 100 rows, pasted into the prompt.
 3. `utils/aiService.js` holds the Groq client, both prompts and `streamCompletion` (accumulates streamed tool-call deltas). Model: `GROQ_MODEL`, default `qwen/qwen3.8-27b`.
 4. The assistant reply is saved as a new message row.
 
-SSE event order the frontend (`app/(root)/ai-assistant/page.tsx`) relies on: `{conversationId}` → `{status}`* (tool progress label) → many `{token}` → `{evidence}` (tools mode only) → `{done}` → `{saved}`; `{error}` on failure. Change both sides together.
+SSE event order the frontend (`app/(root)/ai-assistant/page.tsx`) relies on: `{conversationId}` → `{status}`* (tool progress label) → many `{token}`, with `{action}` as each approval card is stored (again with the same `_id` when merged) → `{evidence}` (tools mode only) → `{done}` → `{saved, messageId}`; `{error}` on failure. `POST /api/actions/:id/approve` streams too. Change both sides together.
 
-Adding a tool: handler (returning `{ result, evidence }`) + schema + `TOOL_STATUS` and `TOOL_TITLE` labels in `financeTools.js`; keep it read-only and filtered by `user_id`, and add a call to `EXTRA` in `checkEvidence.js`.
+Adding a tool: handler (returning `{ result, evidence }`) + schema + `TOOL_STATUS` and `TOOL_TITLE` labels in `financeTools.js`; keep it filtered by `user_id` and read-only (a change goes through a `propose_*` tool, never a direct write), and add a call to `EXTRA` in `checkEvidence.js`.
 
 "Show your work": each tool returns `evidence` next to its `result` (shape documented in `financeTools.js`, types in `frontend/types/chat.ts`). It holds the date range, filters, totals and, per figure, a `query` for `GET /api/transactions/evidence` (`services/evidence.js`), which loads the transactions behind that figure when the user opens it. Evidence is never sent to the model. It is saved with the message, so old shapes must stay readable. An empty `steps` array means the model answered without a lookup; `null` means nothing was recorded.
 
@@ -94,7 +98,7 @@ Adding a signal: a feature in `features.js` (name in `FEATURES`, same order as `
 - Frontend: NextAuth Credentials provider (`app/api/auth/[...nextauth]/route.ts`) calls the backend sign-in and stores the backend JWT as `session.accessToken`; user id is `session.user._id`. Pages call the backend directly with `fetch` + that bearer token.
 - Rate limits (`middleware/rateLimit.js`, in-memory, reset on restart): sign-in allows 5 failed attempts per email and 20 per IP per 15 min (successes don't count); sign-up allows 5 per IP per hour. Sign-in arrives via the NextAuth server, whose `authorize()` forwards the browser's `X-Forwarded-For` and turns a 429 into a thrown error so the sign-in page can show the backend message.
 - `frontend/proxy.ts` is the Next.js 16 middleware (renamed from `middleware.ts`) handling auth redirects; new protected routes must be added to its `matcher`.
-- `/api/chat`, `/api/transactions`, `/api/plaid`, `/api/voice`, `/api/fraud` and `/api/conversations` use `protect`; the user id always comes from the verified token (`req.user.id`), never from the query or body.
+- `/api/chat`, `/api/transactions`, `/api/plaid`, `/api/voice`, `/api/fraud`, `/api/conversations`, `/api/actions`, `/api/budgets`, `/api/goals` and `/api/cashflow` use `protect`; the user id always comes from the verified token (`req.user.id`), never from the query or body.
 
 ## Gotchas
 
@@ -103,6 +107,12 @@ Adding a signal: a feature in `features.js` (name in `FEATURES`, same order as `
 - `app-settings` appears in the `proxy.ts` matcher and README but has no page yet.
 - `src/config/db.js` `connectDB()` (called in `server.js`) only logs, a leftover from the MongoDB version; the real Supabase client is `src/config/supabase.js`.
 
+## Specs
+
+Feature specs live in `docs/specs/NNNN-title/` (`index.md`, `rationale.md`, `verify.md`).
+
 ## Context files
 
 - [frontend/AGENTS.md](frontend/AGENTS.md): frontend layout, shadcn/theme token conventions, shared data hook, INR formatters
+- [backend-node/src/services/actions/AGENTS.md](backend-node/src/services/actions/AGENTS.md): approval cards, budgets and goals: how changes are proposed, approved and logged, and how to add an action type
+- [backend-node/src/services/cashflow/AGENTS.md](backend-node/src/services/cashflow/AGENTS.md) (cash flow forecast: recurring detection, month end forecast, purchase simulator, its eval)

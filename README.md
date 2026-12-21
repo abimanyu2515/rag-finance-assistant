@@ -5,7 +5,8 @@ A full-stack personal finance web app with an AI assistant that answers question
 - **Accounts and data:** users sign up and sign in with the app's own **JWT auth**. Users, transactions, conversations, messages and vector embeddings all live in one **Supabase (Postgres + pgvector)** database.
 - **Getting transactions in:** load a seeded **demo dataset** (student, young professional or family persona) or connect a bank through **Plaid Sandbox**. Every import goes through one pipeline that validates rows, removes duplicates, scores payments for fraud and embeds each row.
 - **Embeddings:** every transaction is embedded into a **768-dimensional vector** with **nomic-embed-text** running locally on **Ollama**. The vector is stored on the transaction row itself (pgvector, HNSW index), so there is no separate vector database.
-- **The assistant (tools mode, default):** the LLM on **Groq** (default `qwen/qwen3.8-27b`) calls **read-only tools**: totals, spend by category, top merchants, monthly totals, period comparisons, transaction lists and semantic search. The tools run real SQL over your data, so amounts and date ranges come from Postgres instead of being guessed by the model. The answer streams token by token over **Server-Sent Events (SSE)**.
+- **The assistant (tools mode, default):** the LLM on **Groq** (default `qwen/qwen3.8-27b`) calls **read-only tools**: totals, spend by category, top merchants, monthly totals, period comparisons, transaction lists, semantic search, and budget and goal status. The tools run real SQL over your data, so amounts and date ranges come from Postgres instead of being guessed by the model. The answer streams token by token over **Server-Sent Events (SSE)**.
+- **Budgets, goals and approval cards:** set monthly budgets and savings goals on their own page, or just ask: "Set a ₹5,000 food budget". The assistant can only **propose** a change. It appears as a card in the chat, and nothing happens until you press **Approve**.
 - **RAG mode (baseline):** the original pipeline is still available with `CHAT_MODE=rag`, for comparison. It pastes a financial summary plus the top 8 semantic matches into the prompt.
 - **Voice (optional):** **Sarvam AI** transcribes speech, including Tamil + English mixed speech. The reply comes back in the language you spoke, with ₹ digits, and can be read aloud.
 - **Fraud detection:** an **Isolation Forest** finds payments that don't fit the user's own habits, explains each alert in plain words, and lets the user confirm or dismiss it.
@@ -23,7 +24,9 @@ graph TB
         AuthUI["Sign in / Sign up<br/>(NextAuth Credentials)"]
         Dashboard["Dashboard"]
         TxnPage["Transactions<br/>+ Add data menu"]
-        Assistant["AI Assistant<br/>(SSE chat, mic, read aloud)"]
+        Assistant["AI Assistant<br/>(SSE chat, approval cards, mic)"]
+        BudgetPage["Budgets & Goals"]
+        FraudPage["Fraud Detection"]
     end
 
     subgraph Backend["BACKEND · Express 5"]
@@ -36,14 +39,17 @@ graph TB
             TxnR["/api/transactions"]
             PlaidR["/api/plaid"]
             VoiceR["/api/voice"]
+            FraudR["/api/fraud"]
+            ActionR["/api/actions<br/>/api/budgets · /api/goals"]
         end
 
         subgraph Chat["Chat agent (services/chatAgent.js)"]
             Agent["runChat()<br/>tools mode / rag mode"]
-            Tools["Finance tools<br/>(read-only, scoped to user_id)"]
+            Tools["Finance tools<br/>(read data or propose a card, scoped to user_id)"]
             RagCtx["RAG baseline<br/>summary + top-8 matches"]
         end
 
+        Actions["Agent actions (services/actions)<br/>validate → approve → execute → log"]
         Import["Import pipeline<br/>validate → flag → upsert → embed"]
         Demo["Demo data generator"]
         PlaidSvc["Plaid service"]
@@ -51,7 +57,7 @@ graph TB
     end
 
     subgraph External["EXTERNAL SERVICES"]
-        Supabase[("Supabase Postgres + pgvector<br/>users · transactions · conversations<br/>messages · plaid_items")]
+        Supabase[("Supabase Postgres + pgvector<br/>users · transactions · conversations<br/>messages · plaid_items<br/>budgets · goals · agent_actions")]
         Ollama[("Ollama (local)<br/>nomic-embed-text")]
         Groq[("Groq API<br/>chat LLM with tool calling")]
         PlaidAPI[("Plaid Sandbox")]
@@ -66,17 +72,27 @@ graph TB
     Assistant --> ChatR
     Assistant --> ConvR
     Assistant --> VoiceR
+    Assistant -->|approve / reject| ActionR
+    BudgetPage --> ActionR
+    Dashboard --> ActionR
+    FraudPage --> FraudR
 
     ChatR --> JWT
     TxnR --> JWT
     PlaidR --> JWT
     VoiceR --> JWT
+    FraudR --> JWT
+    ActionR --> JWT
 
     ChatR --> Agent
     Agent --> Tools
     Agent --> RagCtx
     Agent --> Groq
     Tools --> Supabase
+    Tools -->|propose_*| Actions
+    ActionR --> Actions --> Supabase
+    Actions -->|follow up| Groq
+    FraudR --> Supabase
     Tools -->|search_transactions| Ollama
     RagCtx --> Ollama
     RagCtx --> Supabase
@@ -95,8 +111,8 @@ graph TB
     classDef fe fill:#e74c3c,stroke:#c0392b,color:#fff
     classDef be fill:#27ae60,stroke:#229954,color:#fff
     classDef ext fill:#2c3e50,stroke:#1a252f,color:#fff
-    class AuthUI,Dashboard,TxnPage,Assistant fe
-    class JWT,AuthR,ChatR,ConvR,TxnR,PlaidR,VoiceR,Agent,Tools,RagCtx,Import,Demo,PlaidSvc,Sarvam be
+    class AuthUI,Dashboard,TxnPage,Assistant,BudgetPage,FraudPage fe
+    class JWT,AuthR,ChatR,ConvR,TxnR,PlaidR,VoiceR,FraudR,ActionR,Agent,Tools,RagCtx,Actions,Import,Demo,PlaidSvc,Sarvam be
     class Supabase,Ollama,Groq,PlaidAPI,SarvamAPI ext
 ```
 
@@ -121,7 +137,7 @@ sequenceDiagram
     UI->>API: { message, conversationId?, language? } + Bearer JWT
     API->>DB: load / create conversation, save user message
     API-->>UI: SSE { conversationId }
-    API->>Agent: message + last 4 turns + userId (from JWT)
+    API->>Agent: message + last 6 messages + userId (from JWT)
     Agent->>DB: data overview (months, categories)
     loop up to 3 tool rounds
         Agent->>LLM: system prompt + history + tool schemas
@@ -147,8 +163,20 @@ sequenceDiagram
 | `compare_periods` | Two periods side by side, overall or per category |
 | `list_transactions` | Filtered, sorted transactions (newest, oldest, largest, suspicious only, …) |
 | `search_transactions` | Semantic search over embeddings (e.g. "streaming services") |
+| `budget_status` | Spent and left for each budget in a month |
+| `goal_status` | Saved, target, deadline and the amount needed per month for each goal |
+| `propose_budget`, `propose_goal`, `propose_goal_contribution`, `propose_fraud_review` | Nothing is looked up or changed: each stores a card for the user to approve |
 
 Dates are IST calendar days, and `to` is inclusive. The prompt carries today's date, so "last month" and "this year" resolve to exact ranges.
+
+### Approval cards (human in the loop)
+
+1. You ask for a change, for example "Help me save ₹50,000 by June".
+2. The model calls a `propose_*` tool. The server validates it and stores a **pending card** in `agent_actions`.
+3. The card in the chat shows exactly what will change. You **approve** or **reject** it. It expires after 24 hours.
+4. On approval the server checks everything again, makes the change once, and the assistant confirms it with fresh figures.
+
+The model has no tool that changes data. The Budgets & Goals page uses the same checks, and its changes are logged in the same table. Full design: [spec 0001](docs/specs/0001-agent-actions-budgets-goals/index.md).
 
 ### RAG mode (`CHAT_MODE=rag`, baseline)
 
@@ -159,7 +187,7 @@ User question
   │     min score 0.45 → top 8 transactions
   ├── buildFinancialSummary() over the latest 100 transactions
   │     → totals, category breakdown, merchants
-  ├── Prompt = system rules + summary + matches + last 4 turns + question
+  ├── Prompt = system rules + summary + matches + last 6 messages + question
   └── Groq streams the answer → SSE → frontend
 ```
 
@@ -265,7 +293,7 @@ For the second dataset, download [Credit Card Transactions Fraud Detection](http
 ```
 rag-finance-assistant/
 ├── AGENTS.md / CLAUDE.md                 # Context for AI coding agents
-├── PROJECT_SUMMARY.md                    # Earlier design write-up (predates Groq + tools, partly outdated)
+├── docs/specs/                           # Feature specs
 │
 ├── backend-node/
 │   ├── server.js                         # Express app, route registration
@@ -280,18 +308,23 @@ rag-finance-assistant/
 │       ├── controllers/
 │       │   ├── authController.js         # Sign up / sign in, issues JWT
 │       │   ├── chatController.js         # POST /api/chat, SSE stream
+│       │   ├── actionController.js       # Approve / reject an approval card
 │       │   └── conversationController.js # Conversation CRUD
 │       ├── middleware/authMiddleware.js  # protect: verifies Bearer JWT
 │       ├── models/                       # Supabase data access (snake_case → camelCase + _id)
 │       │   ├── User.js · Transactions.js · Conversations.js · PlaidItems.js
+│       │   └── AgentActions.js · Budgets.js · Goals.js
 │       ├── routes/
 │       │   ├── authRoutes.js · chatRoutes.js · conversationRoutes.js
 │       │   ├── transactionRoutes.js      # list, demo import, delete by source
 │       │   ├── plaidRoutes.js            # link token, exchange, sync, items
 │       │   ├── fraudRoutes.js            # alerts, review, rescan
+│       │   ├── actionRoutes.js           # approve / reject cards
+│       │   ├── budgetRoutes.js           # budgets and goals
 │       │   └── voiceRoutes.js            # config, transcribe, speak
 │       ├── services/
 │       │   ├── chatAgent.js              # runChat(): tools loop / rag baseline
+│       │   ├── actions/                  # Approval cards, budgets, goals: validate, execute, log
 │       │   ├── importTransactions.js     # Shared import pipeline
 │       │   ├── demoData.js               # Seeded demo personas
 │       │   ├── fraud/                    # features, isolationForest, detector, scoreUser + unit tests
@@ -306,6 +339,7 @@ rag-finance-assistant/
 │       └── utils/
 │           ├── aiService.js              # Groq client, prompts, streamCompletion
 │           ├── financeTools.js           # Tool schemas + handlers
+│           ├── transactionStats.js       # transaction_stats RPC wrapper
 │           ├── embedService.js           # Text → 768-dim vector (Ollama)
 │           ├── ingestTransactions.js     # buildEmbeddingText (single embedding format)
 │           ├── retrieveContext.js        # match_transactions RPC
@@ -317,13 +351,15 @@ rag-finance-assistant/
     │   ├── (auth)/sign-in · sign-up      # Public pages
     │   ├── (root)/
     │   │   ├── layout.tsx                # Sidebar shell
-    │   │   ├── dashboard/                # Balance, spending, savings, fraud alerts (live)
+    │   │   ├── dashboard/                # Balance, spending, budget, goals, fraud alerts (live)
     │   │   ├── transactions/             # Transaction table + Add data menu (live)
     │   │   ├── fraud-detection/          # Review fraud alerts with their reasons
-    │   │   └── ai-assistant/             # SSE chat, voice, read aloud
+    │   │   ├── budgets/                  # Budgets & Goals page
+    │   │   └── ai-assistant/             # SSE chat, approval cards, voice, read aloud
     │   └── api/auth/[...nextauth]/       # NextAuth Credentials → backend sign-in
     ├── components/
-    │   ├── assistant/                    # ChatInput, MessageList, MessageBubble, MarkdownContent, TypingIndicator
+    │   ├── assistant/                    # ChatInput, MessageList, MessageBubble, ActionCard, ShowWork, …
+    │   ├── budgets/                      # Budget and goal cards and forms
     │   ├── dashboard/                    # Dashboard cards + RangeSelect
     │   ├── fraud/AlertCard.tsx           # One alert: reasons, confirm / dismiss
     │   ├── transactions/AddDataMenu.tsx  # Demo data + Plaid Link
@@ -332,10 +368,12 @@ rag-finance-assistant/
     ├── lib/
     │   ├── useTransactions.ts            # Shared transactions hook
     │   ├── useFraudAlerts.ts             # Fraud alerts and the actions on them
+    │   ├── useBudgets.ts                 # Budgets and goals, and the actions on them
+    │   ├── sse.ts                        # Reads the chat and approve streams
     │   ├── dashboard.ts                  # INR formatters, range filters
     │   ├── voice.ts · useRecorder.ts     # Voice language picker, /api/voice calls, mic recorder
     │   └── api.ts                        # Stale, unused
-    └── types/                            # chat.ts, transaction.ts, fraud.ts, global.d.ts
+    └── types/                            # chat.ts, transaction.ts, fraud.ts, budget.ts, global.d.ts
 ```
 
 ---
@@ -390,12 +428,12 @@ node --version    # v22.x or higher
 
 1. Create a project at https://supabase.com.
 2. In the **SQL Editor**, run `backend-node/src/supabase/schema.sql`. It creates:
-   - the tables (`users`, `transactions`, `conversations`, `messages`, `plaid_items`)
+   - the tables (`users`, `transactions`, `conversations`, `messages`, `plaid_items`, `budgets`, `goals`, `goal_contributions`, `agent_actions`)
    - the `vector` extension and the HNSW index
-   - the `match_transactions`, `transaction_stats` and `apply_fraud_scores` RPCs. Tools-mode chat fails without `transaction_stats`, and fraud scoring without `apply_fraud_scores`.
+   - the `match_transactions`, `transaction_stats`, `apply_fraud_scores` and `add_goal_contribution` RPCs. Tools-mode chat fails without `transaction_stats`, and fraud scoring without `apply_fraud_scores`.
    - the RLS policies
 
-   If your database is older than a feature (`source` / `external_id`, `messages.evidence`, fraud detection), run its migration, commented at the bottom of the file. For fraud detection, also run section 7c, and do both **before** starting the backend.
+   If your database is older than a feature (`source` / `external_id`, `messages.evidence`, fraud detection), run its migration, commented at the bottom of the file. For fraud detection, also run section 7c, and do both **before** starting the backend. For budgets, goals and approval cards, run section 9 (safe to re-run, needs Postgres 15+).
 3. Under **Project Settings → API**, copy the Project URL into `SUPABASE_URL` and the **service_role** key into `SUPABASE_SERVICE_ROLE_KEY`.
 
 > **Use the service_role key, not the anon key.** The app uses its own JWT, not Supabase Auth, so `auth.uid()` is always NULL. With the anon key, RLS would silently return zero rows. Because RLS is bypassed, every backend query filters by `user_id` itself.
@@ -497,7 +535,7 @@ Then:
    - **Connect bank:** Plaid Link in Sandbox mode. Log in with `user_transactions_dynamic` and any password.
 
    Imported rows are embedded right away.
-3. Check the **Dashboard**, then ask the **AI Assistant** things like "How much did I spend on food last month?" or "Compare my spending with the month before". With Sarvam configured, tap the mic and ask in your language.
+3. Check the **Dashboard**, then ask the **AI Assistant** things like "How much did I spend on food last month?" or "Compare my spending with the month before". Try "Set a ₹5,000 food budget" too, and approve the card. With Sarvam configured, tap the mic and ask in your language.
 
 ---
 
@@ -512,6 +550,8 @@ node src/scripts/evalChat.js --email you@example.com [--modes rag,tools] [--only
 ```
 
 Questions with a `language` field (Hindi, Tamil, Tamil + English, Malayalam) are sent the same way voice input is.
+
+Action questions ("Set a ₹5,000 food budget") pass when the right card is proposed with the right values. Plain questions are also checked for cards that should not be there. The eval never writes a card or changes a budget or goal.
 
 ---
 
@@ -538,7 +578,7 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 |---|---|---|---|
 | `POST` | `/api/auth/signup` | none | Register a new user |
 | `POST` | `/api/auth/signin` | none | Sign in, returns a JWT |
-| `POST` | `/api/chat` | JWT | Chat turn, SSE stream: `{conversationId}` → `{status}`* → `{token}`* → `{done}` → `{saved}` (`{error}` on failure). Body: `{ message, conversationId?, language? }` |
+| `POST` | `/api/chat` | JWT | Chat turn, SSE stream: `{conversationId}` → `{status}`* → `{token}`* with `{action}` per approval card → `{evidence}` → `{done}` → `{saved, messageId}` (`{error}` on failure). Body: `{ message, conversationId?, language? }` |
 | `GET` | `/api/conversations` | JWT | List a user's conversations |
 | `GET` | `/api/conversations/:id` | JWT | One conversation with its messages |
 | `POST` | `/api/conversations` | JWT | Create a conversation |
@@ -551,6 +591,14 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 | `GET` | `/api/fraud/alerts?status=open\|confirmed\|dismissed` | JWT | Fraud alerts with reasons, counts per status, and learning state |
 | `PATCH` | `/api/fraud/alerts/:id` | JWT | Review an alert `{ review: "confirmed" \| "dismissed" \| null }` |
 | `POST` | `/api/fraud/rescan` | JWT | Score all debits again |
+| `POST` | `/api/actions/:id/approve` | JWT | Run a pending card, SSE stream: `{action}` → `{token}`* → `{done}` → `{saved, messageId}`. 404, 409 (already decided) or 410 (expired) as JSON |
+| `POST` | `/api/actions/:id/reject` | JWT | Reject a pending card |
+| `GET` | `/api/budgets?month=YYYY-MM` | JWT | Budgets with spent and remaining, plus the user's categories |
+| `PUT` | `/api/budgets` | JWT | Create or change one `{ category \| null, amount }` (`null` = overall) |
+| `DELETE` | `/api/budgets/:id` | JWT | Delete a budget |
+| `GET` · `POST` | `/api/goals` | JWT | List goals, or create one `{ name, targetAmount, deadline }` |
+| `PATCH` · `DELETE` | `/api/goals/:id` | JWT | Change or delete a goal |
+| `POST` | `/api/goals/:id/contributions` | JWT | Add money `{ amount, note? }` (negative withdraws) |
 | `GET` | `/api/plaid/items` | JWT | Linked sandbox banks |
 | `POST` | `/api/plaid/link-token` | JWT | Token for Plaid Link |
 | `POST` | `/api/plaid/exchange` | JWT | Exchange the public token, store the item, import |
@@ -564,7 +612,7 @@ Optional Ollama tip: set `OLLAMA_KEEP_ALIVE=-1` before `ollama serve` so the emb
 ## 🔒 Security and Limitations
 
 ### Security
-- **JWT auth:** chat, conversations, transactions, Plaid and voice routes require `Authorization: Bearer <token>`. The chat tools read the user id from the verified token, never from the request body or the model.
+- **JWT auth:** every route except sign up and sign in requires `Authorization: Bearer <token>`. The chat tools read the user id from the verified token, never from the request body or the model.
 - **Passwords** are hashed with bcrypt.
 - **Rate limiting** on auth: 5 failed sign-ins per email and 20 per IP every 15 minutes, 5 sign-ups per IP per hour. Limits are kept in memory, so they reset when the server restarts and aren't shared across instances.
 - **Service role key (backend only):** it bypasses RLS, so every query filters by `user_id` explicitly. Never expose this key to the frontend.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Next.js 16 App Router client for the finance app: sign in, dashboard, transactions list, and the AI assistant chat. Every data page is a client component that calls the Express backend directly with the NextAuth session's bearer token (see root `## Auth`).
+Next.js 16 App Router client for the finance app: sign in, dashboard, transactions list, fraud alerts, budgets and goals, and the AI assistant chat. Every data page is a client component that calls the Express backend directly with the NextAuth session's bearer token (see root `## Auth`).
 
 ## Key files
 
@@ -17,8 +17,14 @@ Next.js 16 App Router client for the finance app: sign in, dashboard, transactio
 | `app/(root)/ai-assistant/page.tsx` | SSE chat consumer (event order contract in root `## Chat / RAG flow`); shows `{status}` tool labels in `TypingIndicator` until the first token |
 | `components/assistant/ShowWork.tsx` | "Show your work" panel under assistant answers: lookups, date ranges, and transactions loaded on open (see root `## Chat / RAG flow`) |
 | `app/(root)/fraud-detection/page.tsx` | Fraud alerts: review, undo, rescan. Data and actions in `lib/useFraudAlerts.ts`, one alert in `components/fraud/AlertCard.tsx` |
+| `app/(root)/budgets/page.tsx` | Budgets & Goals: create, change, delete, add or withdraw goal money. Data and actions in `lib/useBudgets.ts` (also used by the dashboard), forms and cards in `components/budgets/`, types in `types/budget.ts` |
+| `app/(root)/cash-flow/page.tsx` | Cash Flow: saved balance, recurring list (ignore and restore), month end forecast chart, purchase simulator (up to 3 unsaved scenarios). Data in `lib/useCashFlow.ts`, components in `components/cashflow/`, types in `types/cashflow.ts`; every figure comes from `/api/cashflow` (see [cashflow/AGENTS.md](../backend-node/src/services/cashflow/AGENTS.md)) |
+| `components/dashboard/CashFlowCard.tsx` | Dashboard card: projected month end balance and range, sparkline, next recurring debits, or the "set your balance" and "not enough history" states |
+| `components/assistant/ActionCard.tsx` | Approval card in the chat, one layout per action type; approve and reject handlers live in the ai-assistant page |
+| `lib/sse.ts` | `readSSE`: parses the chat and approve streams |
 | `components/transactions/AddDataMenu.tsx` | Demo data and Plaid Link actions |
 | `lib/voice.ts`, `lib/useRecorder.ts` | Voice chat: language picker store, `/api/voice/*` calls, and the MediaRecorder hook (30 s cap) used by `ChatInput`; read-aloud playback lives in the ai-assistant page |
+| `components/GoogleTranslate.tsx`, `components/LanguageSelect.tsx`, `lib/translate.ts` | Page translation (Google Translate website element, same six languages as voice). The script and Google's hidden combo are mounted once in `app/Provider.tsx`; `LanguageSelect` (app header and auth header) drives it. Google's top bar is hidden in `globals.css`. Also patches `Node.removeChild`/`insertBefore` so React survives Google's DOM rewrites |
 | `app/globals.css` | Tailwind v4 `@theme` tokens and the light/dark palette |
 
 ## Conventions
@@ -28,14 +34,16 @@ Next.js 16 App Router client for the finance app: sign in, dashboard, transactio
 - Style with the app palette tokens (`bg-surface`, `bg-chrome`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand`, ...) instead of raw colors. They switch with the `.dark` class on `<html>` (toggled by `ThemeToggle`, no `next-themes`), so `dark:` variants are rarely needed. Primary buttons are `bg-action text-on-action` (black in light, white in dark). `bg-brand` (green) is for fills only, with `text-on-brand` on top; green text is `text-brand-ink`. Progress bars are a `bg-track` track with a `hatch` fill.
 - Format money with `fmt` / `fmtCompact` from `lib/dashboard.ts` (INR, `en-IN` grouping).
 - Toasts use `sonner` (`toast(...)`); the `Toaster` is mounted in `app/Provider.tsx`.
-- Shared app types live in `types/` (`transaction.ts`, `chat.ts`); `types/global.d.ts` declares a few ambient types (`NavItem`, `FormInputProps`).
+- Shared app types live in `types/` (`transaction.ts`, `chat.ts`, `fraud.ts`, `budget.ts`); `types/global.d.ts` declares a few ambient types (`NavItem`, `FormInputProps`).
 
 ## Gotchas
 
 - A new protected page needs both a `PageShell` wrapper and an entry in the `proxy.ts` `matcher`, or it renders unprotected.
 - Auth is NextAuth v4 (`next-auth` 4.x, `getToken` in `proxy.ts`), not Auth.js v5, so v5 docs and APIs don't apply.
 - `constants/index.ts` `stats` holds hardcoded sample values, not live data.
-- `next dev` writes a managed Next.js block (between `<!-- BEGIN:nextjs-agent-rules -->
+- `next dev` writes the managed Next.js blocks at the end of this file. Leave them in place, and don't write their marker comments anywhere else: it looks for the first one.
+
+<!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
 
