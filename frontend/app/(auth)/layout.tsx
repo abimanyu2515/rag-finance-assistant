@@ -1,6 +1,7 @@
 import React from "react"
 import Link from "next/link"
 import s from "./auth.module.css"
+import LanguageSelect from "@/components/LanguageSelect"
 
 const FEATURES = ["Ask in plain words", "Budgets & goals", "Fraud alerts", "Voice in 6 languages"]
 
@@ -18,8 +19,9 @@ const AuthLayout = ({ children }: {children: React.ReactNode}) => {
         <div className={s.guides} aria-hidden="true" />
 
         <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 sm:px-8">
-            <header className="flex h-16 sm:h-20 items-center">
+            <header className="flex h-16 sm:h-20 items-center justify-between gap-3">
                 <Link href="/" className="text-2xl font-extrabold tracking-tight text-white drop-shadow-sm">QueryFi</Link>
+                <LanguageSelect />
             </header>
 
             <div className="flex-1 grid items-center gap-10 py-6 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:py-10">
