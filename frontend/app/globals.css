@@ -3,6 +3,9 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* While Google Translate shows the page in another language (it marks <html>, see lib/translate.ts).
+   Indic text runs longer and taller than English: use it to loosen tight leading or let labels wrap. */
+@custom-variant translated (&:where(.translated-ltr *, .translated-rtl *));
 /* @import "tailwind-scrollbar"; */
 
 @theme inline {
@@ -177,6 +180,15 @@ body {
 .VIpgJd-yAWNEb-VIpgJd-fmcmS-sn54Q {
   background: none !important;
   box-shadow: none !important;
+}
+
+/* Translated text (Hindi, Tamil, Telugu, Kannada, Malayalam) is often twice as wide as the
+   English it replaces. Break a word that still cannot fit its box instead of letting it spill
+   out; `truncate` and `whitespace-nowrap` text is left alone. Layout fixes for specific
+   components use the `translated:` variant above. */
+.translated-ltr body,
+.translated-rtl body {
+  overflow-wrap: break-word;
 }
 
 .custom-scrollbar::-webkit-scrollbar {

@@ -30,19 +30,19 @@ const AlertCard = ({ alert, busy, onReview }: Props) => {
   return (
     <article className='bg-control rounded-xl p-4 sm:p-5'>
       <div className='flex items-start gap-3'>
-        <span
-          className='size-9 rounded-full flex items-center justify-center text-xs font-semibold text-black shrink-0'
+        <span translate='no'
+          className='notranslate size-9 rounded-full flex items-center justify-center text-xs font-semibold text-black shrink-0'
           style={{ background: avatarColor(name) }}
         >
           {initials(name)}
         </span>
         <div className='flex-1 min-w-0'>
-          <h3 className='font-medium wrap-break-word'>{name}</h3>
+          <h3 translate={alert.merchant ? 'no' : undefined} className={`${alert.merchant ? 'notranslate ' : ''}font-medium wrap-break-word`}>{name}</h3>
           <p className='text-xs text-ink-muted mt-0.5'>
             {formatWhen(alert.timestamp)}{alert.category ? ` · ${alert.category}` : ''}
           </p>
         </div>
-        <div className='text-right shrink-0'>
+        <div className='text-right shrink-0 max-w-[45%]'>
           <p className='font-medium text-neg whitespace-nowrap'>-{fmt(alert.amount)}</p>
           {alert.fraudScore != null && (
             <p className='text-xs text-ink-muted mt-0.5' title='How unusual this payment is for you, from 0 to 100'>
@@ -55,7 +55,7 @@ const AlertCard = ({ alert, busy, onReview }: Props) => {
       <p className='text-xs text-ink-muted font-medium mt-4 mb-2'>Why it was flagged, strongest reason first</p>
       <ul className='space-y-2'>
         {reasons.map(r => (
-          <li key={r.code} className='grid grid-cols-[1fr_5rem] sm:grid-cols-[1fr_10rem] items-center gap-3 text-sm'>
+          <li key={r.code} className='grid grid-cols-[minmax(0,1fr)_5rem] sm:grid-cols-[minmax(0,1fr)_10rem] items-center gap-3 text-sm'>
             <span className='text-ink-2 first-letter:uppercase'>{r.text}</span>
             <span className='h-1.5 rounded-sm bg-track overflow-hidden' aria-hidden='true'>
               <span

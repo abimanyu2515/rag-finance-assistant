@@ -55,10 +55,10 @@ const CustomHeader = ({ title }: { title: string }) => {
 
             <DropdownMenu>
               <DropdownMenuTrigger className={`${tile} gap-2.5 px-1.5 lg:pr-4`} aria-label='Account menu'>
-                <span className='size-7 rounded-full bg-brand text-on-brand text-sm font-semibold flex items-center justify-center'>
+                <span translate='no' className='notranslate size-7 rounded-full bg-brand text-on-brand text-sm font-semibold flex items-center justify-center'>
                   {name?.charAt(0).toUpperCase() || 'U'}
                 </span>
-                <span className='hidden lg:block text-left max-w-44'>
+                <span translate='no' className='notranslate hidden lg:block text-left max-w-44'>
                   <span className='block text-xs font-medium truncate'>{name}</span>
                   <span className='block text-[11px] text-ink-subtle truncate'>{email}</span>
                 </span>
@@ -66,7 +66,7 @@ const CustomHeader = ({ title }: { title: string }) => {
               <DropdownMenuContent align='end' className='min-w-52 bg-panel border-line text-ink'>
                 {(name || email) && (
                   <>
-                    <DropdownMenuLabel className='font-normal'>
+                    <DropdownMenuLabel translate='no' className='notranslate font-normal'>
                       <p className='text-sm font-medium truncate'>{name}</p>
                       <p className='text-xs text-ink-muted truncate'>{email}</p>
                     </DropdownMenuLabel>

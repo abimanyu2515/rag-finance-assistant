@@ -21,11 +21,11 @@ const FraudAlerts = ({ transactions }: { transactions: Transaction[] }) => {
             const reason = tx.fraudReasons?.[0]?.text
             return (
               <li key={tx._id} className='flex items-center gap-3'>
-                <span className='size-9 shrink-0 rounded-lg flex items-center justify-center text-xs font-semibold text-black' style={{ background: avatarColor(name) }}>
+                <span translate='no' className='notranslate size-9 shrink-0 rounded-lg flex items-center justify-center text-xs font-semibold text-black' style={{ background: avatarColor(name) }}>
                   {initials(name)}
                 </span>
                 <div className='min-w-0 flex-1'>
-                  <p className='text-sm truncate'>{name}</p>
+                  <p translate={tx.merchant ? 'no' : undefined} className={`${tx.merchant ? 'notranslate ' : ''}text-sm truncate`}>{name}</p>
                   <p className='text-[11px] text-ink-subtle truncate first-letter:uppercase' title={reason}>
                     {reason ?? fmtDayMonth(tx.timestamp)}
                   </p>

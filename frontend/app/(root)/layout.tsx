@@ -8,7 +8,8 @@ const RootLayout = ({ children }: { children: React.ReactNode }) => {
     <SidebarProvider>
       <div className="flex">
           <Sidebar />
-          <main className="flex-1">
+          {/* min-w-0: a long word or a chart must not widen the page past the screen (translated text) */}
+          <main className="flex-1 min-w-0">
               {children}
           </main>
       </div>

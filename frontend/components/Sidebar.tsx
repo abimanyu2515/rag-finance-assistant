@@ -129,8 +129,8 @@ const Sidebar = () => {
         <div className={`flex items-center gap-3 h-16 md:h-20 shrink-0 px-6 ${
           isDrawerOpen ? '' : 'md:px-0 md:justify-center'
         } ${isCollapsed ? 'lg:px-0 lg:justify-center' : 'lg:px-6 lg:justify-start'}`}>
-          <span className={`text-xl font-extrabold tracking-tight ${showWhenRail}`} aria-hidden='true'>Q<span className='text-brand'>F</span></span>
-          <span className={`text-2xl font-extrabold tracking-tight ${showBlock}`}>Query<span className='text-brand'>Fi</span></span>
+          <span translate='no' className={`notranslate text-xl font-extrabold tracking-tight ${showWhenRail}`} aria-hidden='true'>Q<span className='text-brand'>F</span></span>
+          <span translate='no' className={`notranslate text-2xl font-extrabold tracking-tight ${showBlock}`}>Query<span className='text-brand'>Fi</span></span>
           {isDrawerOpen && (
             <button
               onClick={closeDrawer}
@@ -171,7 +171,7 @@ const Sidebar = () => {
                   >
                     {item.icon}
                   </span>
-                  <span className={`whitespace-nowrap ${showBlock}`}>{item.name}</span>
+                  <span className={`whitespace-nowrap translated:whitespace-normal translated:leading-snug min-w-0 ${showBlock}`}>{item.name}</span>
                 </Link>
               );
             })}
@@ -236,7 +236,7 @@ const Sidebar = () => {
         >
           <ChevronsLeft size={18} className={showBlock} />
           <ChevronsRight size={18} className={showWhenRail} />
-          <span className={`whitespace-nowrap ${showBlock}`}>Collapse sidebar</span>
+          <span className={`whitespace-nowrap translated:whitespace-normal translated:leading-snug text-left min-w-0 ${showBlock}`}>Collapse sidebar</span>
         </button>
       </aside>
     </>

@@ -14,7 +14,7 @@ const SpendingLimitCard = ({ budgets, error }: { budgets: BudgetsResponse | null
     <section className='bg-panel border border-line-soft rounded-xl p-4 sm:p-5 flex flex-col min-w-0'>
       <div className='flex items-start justify-between gap-3'>
         <div>
-          <h2 className='text-lg font-semibold leading-tight'>Monthly spending limit</h2>
+          <h2 className='text-lg font-semibold leading-tight translated:leading-snug'>Monthly spending limit</h2>
           <p className='text-xs text-ink-subtle mt-1'>
             {!overall ? 'All spending this month'
               : overall.remaining < 0 ? `${fmtCompact(-overall.remaining)} over this month`

@@ -89,7 +89,7 @@ const ChatInput = ({
               placeholder={transcribing ? 'Transcribing…' : 'Ask about your finances...'}
               disabled={disabled || transcribing}
               rows={1}
-              className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-subtle py-2.5 resize-none outline-none disabled:opacity-50 disabled:cursor-not-allowed overflow-y-auto"
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-subtle placeholder:whitespace-nowrap placeholder:text-ellipsis py-2.5 resize-none outline-none disabled:opacity-50 disabled:cursor-not-allowed overflow-y-auto"
               style={{
                 minHeight: '40px',
                 maxHeight: '128px'

@@ -124,7 +124,7 @@ const OpenableRow = ({ figure, label, accessToken }: FigureProps) => {
             {rows.map(tx => (
               <li key={tx._id} className='flex items-baseline gap-3'>
                 <div className='min-w-0 flex-1'>
-                  <span className='text-ink-2 wrap-break-word'>{tx.merchant || 'Unknown'}</span>
+                  <span translate={tx.merchant ? 'no' : undefined} className={`${tx.merchant ? 'notranslate ' : ''}text-ink-2 wrap-break-word`}>{tx.merchant || 'Unknown'}</span>
                   {tx.isSuspicious && (
                     <span className='ml-2 text-[10px] text-neg bg-neg/10 rounded px-1.5 py-0.5'>Suspicious</span>
                   )}

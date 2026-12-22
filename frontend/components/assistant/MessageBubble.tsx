@@ -30,7 +30,7 @@ const MessageBubble = ({ message, initial, onSpeak, speakState, accessToken, onA
 
   return (
     <div className={`flex gap-3 ${ isUser ? 'flex-row-reverse' : 'flex-row' }`}>
-      <div className={`flex shrink-0 items-center justify-center size-8 rounded-full text-sm font-semibold ${
+      <div translate='no' className={`notranslate flex shrink-0 items-center justify-center size-8 rounded-full text-sm font-semibold ${
         isUser ? 'bg-brand text-on-brand' : 'bg-peach text-black'
       }`}>
         { isUser ? (initial?.charAt(0).toUpperCase() || 'U') : <Sparkles className='size-4' /> }

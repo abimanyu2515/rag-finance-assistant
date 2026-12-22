@@ -15,7 +15,7 @@ const BudgetTipCard = ({ transactions, budgets }: { transactions: Transaction[];
   return (
     <section className='relative overflow-hidden bg-panel border border-line-soft rounded-xl p-4 sm:p-5 min-w-0'>
       <div className='h-full flex flex-col pr-24'>
-        <h2 className='text-lg font-semibold leading-tight'>
+        <h2 className='text-lg font-semibold leading-tight translated:leading-snug'>
           {top ? `${top[0]} is your biggest expense` : 'Plan your spending'}
         </h2>
         <p className='text-xs text-ink-2 mt-2 leading-relaxed'>

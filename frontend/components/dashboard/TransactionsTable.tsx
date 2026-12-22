@@ -42,15 +42,15 @@ const TransactionsTable = ({ transactions, detailed = false, emptyText = 'No tra
               <tr key={tx._id} className='border-t border-dashed border-line text-ink-muted'>
                 <td className='py-3 pl-2'>
                   <div className='flex items-center gap-3'>
-                    <span
-                      className='size-7 rounded-full flex items-center justify-center text-[10px] font-semibold text-black shrink-0'
+                    <span translate='no'
+                      className='notranslate size-7 rounded-full flex items-center justify-center text-[10px] font-semibold text-black shrink-0'
                       style={{ background: avatarColor(name) }}
                     >
                       {initials(name)}
                     </span>
                     <div className='min-w-0'>
                       <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
-                        <span className='text-ink-2 wrap-break-word'>{name}</span>
+                        <span translate={tx.merchant ? 'no' : undefined} className={`${tx.merchant ? 'notranslate ' : ''}text-ink-2 wrap-break-word`}>{name}</span>
                         {tx.isSuspicious && (
                           <span className={`text-[10px] text-neg bg-neg/10 rounded px-1.5 py-0.5 ${detailed ? 'md:hidden' : ''}`}>
                             {statusOf(tx)}

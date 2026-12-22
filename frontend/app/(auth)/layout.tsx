@@ -20,7 +20,7 @@ const AuthLayout = ({ children }: {children: React.ReactNode}) => {
 
         <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 sm:px-8">
             <header className="flex h-16 sm:h-20 items-center justify-between gap-3">
-                <Link href="/" className="text-2xl font-extrabold tracking-tight text-white drop-shadow-sm">QueryFi</Link>
+                <Link href="/" translate="no" className="notranslate text-2xl font-extrabold tracking-tight text-white drop-shadow-sm">QueryFi</Link>
                 <LanguageSelect />
             </header>
 
@@ -30,7 +30,7 @@ const AuthLayout = ({ children }: {children: React.ReactNode}) => {
                         <span className="size-1.5 rounded-full bg-white" />
                         Your money, answered
                     </p>
-                    <h2 className={`${s.headline} mt-5 text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tighter leading-[1.02] max-w-xl`}>
+                    <h2 className={`${s.headline} mt-5 text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tighter leading-[1.02] translated:leading-[1.25] translated:tracking-normal max-w-xl`}>
                         Ask your money a question.
                     </h2>
                     <p className="mt-6 max-w-md text-base sm:text-lg text-ink-2 max-lg:hidden">

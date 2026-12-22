@@ -47,11 +47,11 @@ const BalanceBlock = ({ balance, onSave }: { balance: SavedBalance; onSave: (amo
   return (
     <div className='min-w-0'>
       <p className='text-xs font-medium text-ink-muted flex items-center gap-1.5'><Wallet size={14} aria-hidden='true' /> Current balance</p>
-      <div className='flex items-center gap-2 mt-1'>
+      <div className='flex flex-wrap items-center gap-x-2 mt-1'>
         <p className={`text-3xl font-semibold tracking-tight tabular-nums ${balance.current < 0 ? 'text-neg' : ''}`}>{fmtSigned(balance.current, fmt)}</p>
         <button
           onClick={() => setEditing(true)}
-          className='size-8 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-control-hover transition-colors cursor-pointer'
+          className='size-8 shrink-0 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-control-hover transition-colors cursor-pointer'
           aria-label='Change your balance'
           title='Change'
         >
