@@ -2,6 +2,7 @@ import { upsertTransactions, updateTransactionEmbedding } from "../models/Transa
 import { embedTexts } from "../utils/embedService.js";
 import { buildEmbeddingText } from "../utils/ingestTransactions.js";
 import { scoreUser } from "./fraud/scoreUser.js";
+import { cleanText, FIELD_LIMITS } from "./guardrails/sanitize.js";
 
 const INSERT_CHUNK = 500;
 const EMBED_CHUNK = 64;
@@ -31,9 +32,10 @@ export const importTransactions = async (userId, source, txs) => {
     external_id: String(tx.externalId),
     amount: Math.round(tx.amount * 100) / 100,
     type: tx.type,
-    category: tx.category ?? null,
-    merchant: tx.merchant ?? null,
-    name: tx.name ?? tx.merchant ?? null,
+    // Bank-feed text reaches the model: hidden characters removed, lengths capped.
+    category: cleanText(tx.category, FIELD_LIMITS.category),
+    merchant: cleanText(tx.merchant, FIELD_LIMITS.merchant),
+    name: cleanText(tx.name ?? tx.merchant, FIELD_LIMITS.name),
     timestamp: new Date(tx.timestamp).toISOString(),
   }));
 

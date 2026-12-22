@@ -29,7 +29,8 @@ const claim = async (req, res) => {
 /**
  * POST /api/actions/:id/approve
  * SSE after a successful claim: {action} (Done or Failed) → {token}* (follow up,
- * only when it ran) → {done} → {saved, messageId}; Failed sends {action} → {done}.
+ * only when it ran) → {replace}? → {done} → {saved, messageId}; Failed sends {action} → {done}.
+ * {replace} = the follow up's streamed text held leaked model reasoning: show this text instead.
  * The change and the saving of the follow up finish even if the browser
  * disconnects; only the writes to the closed stream are skipped.
  */
@@ -48,7 +49,7 @@ export const approveAction = async (req, res) => {
     send(res, { action: toClient(action) });
 
     if (action.status === "executed") {
-      const text = await writeFollowUp(userId, action, (token) => send(res, { token }));
+      const text = await writeFollowUp(userId, action, (token) => send(res, { token }), (clean) => send(res, { replace: clean }));
       send(res, { done: true });
       const saved = await addMessage(action.conversationId, { role: "assistant", content: text });
       send(res, { saved: true, messageId: saved._id });

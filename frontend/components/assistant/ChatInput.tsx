@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useRecorder } from '@/lib/useRecorder'
 import { transcribeAudio, VOICE_LANGUAGES } from '@/lib/voice'
+import { MAX_MESSAGE_CHARS } from '@/lib/chat'
 
 const ChatInput = ({
   onSendMessage,
@@ -32,7 +33,7 @@ const ChatInput = ({
         toast('Didn’t catch that', { description: 'Try speaking a little closer to the mic.' })
         return
       }
-      setInput(prev => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript))
+      setInput(prev => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript).slice(0, MAX_MESSAGE_CHARS))
       setSpokenLanguage(voiceLanguage === 'auto' ? languageCode ?? undefined : voiceLanguage)
       requestAnimationFrame(() => textareaRef.current?.focus())
     } catch (e) {
@@ -47,8 +48,11 @@ const ChatInput = ({
     onError: (message) => toast.error(message),
   })
 
+  const tooLong = input.trim().length > MAX_MESSAGE_CHARS
+  const nearLimit = input.length > MAX_MESSAGE_CHARS * 0.8
+
   const handleSend = () => {
-    if (input.trim() && !disabled) {
+    if (input.trim() && !tooLong && !disabled) {
       const language = voiceLanguage !== 'auto' ? voiceLanguage : spokenLanguage
       onSendMessage(input.trim(), language)
       setInput('')
@@ -86,6 +90,8 @@ const ChatInput = ({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyPress}
+              maxLength={MAX_MESSAGE_CHARS}
+              aria-describedby={nearLimit ? 'chat-input-count' : undefined}
               placeholder={transcribing ? 'Transcribing…' : 'Ask about your finances...'}
               disabled={disabled || transcribing}
               rows={1}
@@ -142,13 +148,18 @@ const ChatInput = ({
 
           <button
             onClick={handleSend}
-            disabled={disabled || busyVoice || !input.trim()}
+            disabled={disabled || busyVoice || !input.trim() || tooLong}
             className="bg-action hover:bg-action-hover disabled:bg-control disabled:text-ink-subtle disabled:cursor-not-allowed text-on-action rounded-xl p-2.5 transition-colors cursor-pointer"
             aria-label="Send message"
           >
             <ArrowUp className='size-5' />
           </button>
         </div>
+        {nearLimit && (
+          <p id="chat-input-count" aria-live="polite" className={`text-[11px] mt-1.5 text-right tabular-nums ${tooLong ? 'text-neg' : 'text-ink-subtle'}`}>
+            {input.length.toLocaleString('en-IN')} / {MAX_MESSAGE_CHARS.toLocaleString('en-IN')} characters
+          </p>
+        )}
         <p className="hidden sm:block text-[11px] text-ink-subtle mt-2 text-center">
           Press Enter to send, Shift + Enter for new line{voiceEnabled && ' · Tap the mic to speak in English, Hindi, Tamil, Telugu, Kannada or Malayalam'}
         </p>

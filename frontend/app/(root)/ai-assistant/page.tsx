@@ -155,6 +155,12 @@ const Chatbot = () => {
             setMessages(prev => prev.map(msg => msg.id === id ? { ...msg, content: msg.content + token } : msg))
           }
         }
+        // The follow up's streamed text held leaked model reasoning: show the clean text
+        if (typeof event.replace === 'string' && followUpId) {
+          const id = followUpId
+          const text = event.replace
+          setMessages(prev => prev.map(msg => msg.id === id ? { ...msg, content: text } : msg))
+        }
         if (event.saved) window.dispatchEvent(new CustomEvent('ai-chat:refresh-conversations'))
         if (event.error) toast.error('Something went wrong', { description: String(event.error) })
       })
@@ -217,7 +223,13 @@ const Chatbot = () => {
         })
       })
 
-      if (!response.ok || !response.body) throw new Error(`Request failed (${response.status})`);
+      // Refused before the stream opens (too long, rate limited, ...): show the backend's reason
+      if (!response.ok || !response.body) {
+        const data = await response.json().catch(() => ({}))
+        dropIfEmpty(aiMessageId)
+        toast.error('The assistant couldn’t answer', { description: data.error ?? `Request failed (${response.status})` })
+        return
+      }
 
       let messageId = aiMessageId // becomes the saved row's id at {saved}
       await readSSE(response, (parsed) => {
@@ -234,6 +246,14 @@ const Chatbot = () => {
           const token = parsed.token
           setMessages(prev => prev.map(msg => msg.id === id ?
             {...msg, content: msg.content + token} : msg
+          ))
+        }
+
+        // The backend's safety check replaced the streamed reply: show its text instead
+        if (typeof parsed.replace === 'string') {
+          const text = parsed.replace
+          setMessages(prev => prev.map(msg => msg.id === id ?
+            {...msg, content: text} : msg
           ))
         }
 

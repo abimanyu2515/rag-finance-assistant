@@ -1,10 +1,14 @@
 import { describeAction } from "./catalogue.js";
+import { neutralizeCardLines } from "../guardrails/sanitize.js";
+import { capTurn } from "../guardrails/input.js";
 
 /**
  * The chat history the model sees: the last `limit` saved rows, with a reply
  * and its follow up merged into one assistant turn, and one line per card
  * after the reply it belongs to. The card lines go to the model only, never
- * into the database.
+ * into the database. Card-like text a user typed, or the model wrote, is
+ * neutralized first, so only these lines can claim a card's status. Each
+ * saved row is capped at MAX_HISTORY_TURN_CHARS.
  */
 
 const STATUS_TEXT = {
@@ -23,7 +27,8 @@ export const buildHistory = (messages, limit = 6) => {
   const turns = [];
   for (const m of messages.slice(-limit)) {
     const cards = m.role === "assistant" ? (m.actions ?? []).map(cardLine) : [];
-    const content = [m.content, ...cards].filter(Boolean).join("\n");
+    const text = m.content ? capTurn(neutralizeCardLines(m.content)) : "";
+    const content = [text, ...cards].filter(Boolean).join("\n");
     const last = turns[turns.length - 1];
     if (last?.role === "assistant" && m.role === "assistant") last.content += `\n\n${content}`;
     else turns.push({ role: m.role, content });

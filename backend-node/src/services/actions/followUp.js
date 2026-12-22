@@ -1,6 +1,7 @@
 import { supabase } from "../../config/supabase.js";
 import { findTransactionById } from "../../models/Transactions.js";
-import { languageRules, streamCompletion } from "../../utils/aiService.js";
+import { languageRules, streamCompletion, LLMTimeoutError } from "../../utils/aiService.js";
+import { logGuardrail } from "../guardrails/log.js";
 import { describeAction } from "./catalogue.js";
 import { rupees, fmtDay } from "./format.js";
 import { budgetLabel, budgetStatus, goalStatus } from "./status.js";
@@ -101,9 +102,10 @@ ${languageRules(action.language)}
 
 /**
  * Streams the follow up through onToken and returns its full text. Never throws
- * for an LLM failure: it falls back to templateFollowUp.
+ * for an LLM failure: it falls back to templateFollowUp. onReplace(text) means
+ * the streamed text held leaked reasoning: show `text` instead.
  */
-export const writeFollowUp = async (userId, action, onToken = () => {}) => {
+export const writeFollowUp = async (userId, action, onToken = () => {}, onReplace = () => {}) => {
   let figures;
   try {
     figures = await followUpFigures(userId, action);
@@ -120,13 +122,19 @@ export const writeFollowUp = async (userId, action, onToken = () => {}) => {
   };
   try {
     const userText = action.language ? null : await proposingUserText(action);
-    await streamCompletion({
+    const result = await streamCompletion({
       messages: followUpPrompt(action, figures, userText),
       onToken: emit,
       maxTokens: FOLLOW_UP_MAX_TOKENS,
     });
+    if (result.rewritten) {
+      text = result.content;
+      logGuardrail(userId, "reasoning_removed", { where: "follow_up" });
+      if (text.trim()) onReplace(text);
+    }
     if (!text.trim()) throw new Error("empty follow up");
   } catch (err) {
+    if (err instanceof LLMTimeoutError) logGuardrail(userId, "llm_timeout", { where: "follow_up" });
     console.warn("Follow up LLM call failed, using the template:", err?.message ?? err);
     emit(`${text.trim() ? "\n\n" : ""}${templateFollowUp(action, figures)}`);
   }
