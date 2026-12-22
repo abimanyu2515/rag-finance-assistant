@@ -89,6 +89,8 @@ export interface EvidenceStep {
 /** Built by the backend (utils/financeTools.js) */
 export interface Evidence {
     steps: EvidenceStep[];
+    /** ₹ amounts in the answer that no lookup backs (services/guardrails/numberCheck.js); absent on older messages */
+    numbers?: { checked: number; unverified: string[] };
 }
 
 export interface Conversation {

@@ -428,6 +428,28 @@ alter table public.cash_balances enable row level security;
 alter table public.recurring_ignores enable row level security;
 
 
+-- 11. Guardrail events (services/guardrails/log.js) -------------------------
+-- One row each time an AI guardrail fires (rate limit, refused message,
+-- replaced reply, masked identifiers, ...), for node src/scripts/guardrailReport.js.
+-- detail holds categories, counts and lengths only, never message text.
+-- Safe to re-run. Without it the backend logs events to the console only.
+
+create table if not exists public.guardrail_events (
+  id          bigint generated always as identity primary key,
+  user_id     uuid references public.users(id) on delete cascade,
+  kind        text not null check (char_length(kind) <= 40),
+  detail      jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists idx_guardrail_events_created
+  on public.guardrail_events (created_at desc);
+create index if not exists idx_guardrail_events_user
+  on public.guardrail_events (user_id, created_at desc);
+
+alter table public.guardrail_events enable row level security;
+
+
 -- ============================================================================
 -- Migration for databases created before transaction imports existed.
 -- Paste into the Supabase SQL editor once; safe to re-run.
@@ -483,4 +505,11 @@ alter table public.recurring_ignores enable row level security;
 -- Migration for databases created before the cash flow forecast existed.
 -- Paste section 10 above into the Supabase SQL editor once; it is safe to
 -- re-run. Run it before using the Cash Flow page or the cash flow chat tools.
+-- ============================================================================
+
+
+-- ============================================================================
+-- Migration for databases created before guardrail events existed.
+-- Paste section 11 above into the Supabase SQL editor once; it is safe to
+-- re-run. Optional: without it, guardrail events go to the server log only.
 -- ============================================================================

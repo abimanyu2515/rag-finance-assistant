@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test src/services/fraud/fraud.test.js src/services/cashflow/cashflow.test.js",
+    "test": "node --test src/services/fraud/fraud.test.js src/services/cashflow/cashflow.test.js src/services/guardrails/guardrails.test.js",
     "dev": "nodemon server.js"
   },
   "keywords": [],

@@ -1,5 +1,6 @@
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
+import { voiceLimiter } from "../middleware/rateLimit.js";
 import { LANGUAGES, isSarvamConfigured, isSupportedLanguage, synthesize, transcribe } from "../services/sarvam.js";
 
 const router = express.Router();
@@ -18,6 +19,7 @@ router.get("/config", protect, (req, res) => {
 router.post(
   "/transcribe",
   protect,
+  voiceLimiter,
   express.raw({ type: ["audio/*", "video/webm", "application/octet-stream"], limit: "5mb" }),
   async (req, res) => {
     const language = req.query.language ?? "auto";
@@ -36,7 +38,7 @@ router.post(
 );
 
 // POST /api/voice/speak { text, language }  → audio/mpeg
-router.post("/speak", protect, async (req, res) => {
+router.post("/speak", protect, voiceLimiter, async (req, res) => {
   const { text, language } = req.body ?? {};
   if (!isSupportedLanguage(language)) return res.status(400).json({ error: `Unsupported language: ${language}` });
   if (typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "text is required" });

@@ -1,7 +1,10 @@
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
+import { logGuardrail } from "../services/guardrails/log.js";
 
+const ONE_MINUTE = 60 * 1000;
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 const ONE_HOUR = 60 * 60 * 1000;
+const ONE_DAY = 24 * ONE_HOUR;
 
 const tooMany = (message) => ({ message });
 
@@ -47,4 +50,53 @@ export const signupLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: tooMany("Too many sign-up attempts. Try again in an hour."),
+});
+
+// ─── AI endpoints ───────────────────────────────────────────────────────
+// Each call costs Groq or Sarvam money, so these limit per signed-in user
+// (mount them after `protect`). Like the limits above, counts are in memory
+// and reset when the server restarts. Limits are read on each request, so
+// the env vars below apply after dotenv has run.
+
+const envInt = (name, fallback) => {
+  const n = Number.parseInt(process.env[name], 10);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
+
+const perUser = ({ name, windowMs, limit, error }) =>
+  rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (req) => `user:${req.user.id}`,
+    // { error } like the other API errors, so the frontend shows the text.
+    handler: (req, res, next, options) => {
+      logGuardrail(req.user.id, "rate_limited", { limiter: name, path: req.baseUrl });
+      res.status(options.statusCode).json({ error: typeof error === "function" ? error() : error });
+    },
+  });
+
+/** Chat messages and card approvals (each runs the LLM), per user per minute. Env: AI_LIMIT_PER_MINUTE. */
+export const aiMinuteLimiter = perUser({
+  name: "ai_minute",
+  windowMs: ONE_MINUTE,
+  limit: () => envInt("AI_LIMIT_PER_MINUTE", 10),
+  error: "You're sending messages too quickly. Wait a minute and try again.",
+});
+
+/** The same calls per user per day: a cost ceiling. Env: AI_LIMIT_PER_DAY. */
+export const aiDailyLimiter = perUser({
+  name: "ai_day",
+  windowMs: ONE_DAY,
+  limit: () => envInt("AI_LIMIT_PER_DAY", 200),
+  error: () => `You've reached today's limit of ${envInt("AI_LIMIT_PER_DAY", 200)} assistant messages. Try again tomorrow.`,
+});
+
+/** Speech to text and text to speech, per user per minute. Env: VOICE_LIMIT_PER_MINUTE. */
+export const voiceLimiter = perUser({
+  name: "voice_minute",
+  windowMs: ONE_MINUTE,
+  limit: () => envInt("VOICE_LIMIT_PER_MINUTE", 20),
+  error: "Too many voice requests. Wait a minute and try again.",
 });

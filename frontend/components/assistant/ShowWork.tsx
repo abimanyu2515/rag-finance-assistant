@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
-import { ChevronRight, ListChecks, Loader2 } from 'lucide-react'
+import { ChevronRight, ListChecks, Loader2, TriangleAlert } from 'lucide-react'
 import { fmt } from '@/lib/dashboard'
 import type { Evidence, EvidenceFigure, EvidenceSection, EvidenceStep } from '@/types/chat'
 import type { Transaction } from '@/types/transaction'
@@ -201,6 +201,16 @@ const Step = ({ step, accessToken }: { step: EvidenceStep; accessToken: string }
   </li>
 )
 
+// Amounts in the answer that match no lookup and nothing the user said (backend number check)
+const Unverified = ({ amounts }: { amounts: string[] }) => (
+  <p role='note' className='mt-0.5 flex items-start gap-1.5 px-1 text-[11px] text-neg'>
+    <TriangleAlert className='mt-px size-3.5 shrink-0' />
+    <span className='min-w-0'>
+      Couldn’t match {amounts.join(', ')} to your data. Check {amounts.length === 1 ? 'this figure' : 'these figures'} before relying on {amounts.length === 1 ? 'it' : 'them'}.
+    </span>
+  </p>
+)
+
 type Props = { evidence: Evidence; accessToken: string }
 
 // The lookups behind an assistant answer: tools, date ranges and transactions
@@ -208,13 +218,20 @@ const ShowWork = ({ evidence, accessToken }: Props) => {
   const panelId = useId()
   const [open, setOpen] = useState(false)
   const { steps } = evidence
+  const unverified = evidence.numbers?.unverified ?? []
 
   if (steps.length === 0) {
-    return <p className='mt-0.5 px-1 text-[11px] text-ink-subtle'>Answered without looking up your data</p>
+    return (
+      <>
+        <p className='mt-0.5 px-1 text-[11px] text-ink-subtle'>Answered without looking up your data</p>
+        {unverified.length > 0 && <Unverified amounts={unverified} />}
+      </>
+    )
   }
 
   return (
     <>
+      {unverified.length > 0 && <Unverified amounts={unverified} />}
       <button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
